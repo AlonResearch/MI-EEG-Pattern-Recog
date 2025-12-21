@@ -13,6 +13,7 @@ dependencies = [
     "scikit-learn",
     "scipy",
     "torch==2.5.1+cu124",
+    "markupsafe==2.1.3",
 ]
 
 [[tool.uv.index]]

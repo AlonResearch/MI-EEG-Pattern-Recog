@@ -2,9 +2,8 @@
 
 Motor-imagery EEG trials from the MI3 dataset are classified with lightweight LENet variants. Two models are available:
 
-- **LENet (Conv-only classifier block)** – matches the MI2/BCI IV-2a architecture in the original publication.
-- **LENet_FCL** – keeps the convolutional front-end but swaps the final block for a dynamically sized fully connected layer to support higher-channel MI3 recordings.
-- More models (RNNs, Transformers, etc) to be added soon...
+- **LENet (Conv-only classifier block)** architecture.
+- **LENet_FCL (Full connected layer)** archtecture.
 
 Training, evaluation, and visualization live in `Notebooks/'datasetname'_'modelname'.ipynb`. Saved weights for the most recent training run of each model are stored under `ModelWeights/` as `'ModelName'_'DatasetName'.pth`.
 
@@ -43,7 +42,7 @@ The repository expects the MI3 BIDS derivative files under `Datasets/MI3`:
 
 ## Preprocessing scripts
 
-- Raw-to-mat conversion lives in the MATLAB `.m` utilities bundled with each dataset folder (see [Datasets/BCICIV_2a_gdf/Code](Datasets/BCICIV_2a_gdf/Code) and [Datasets/MI3/code](Datasets/MI3/code)).
+- Raw-to-mat conversion lives in the MATLAB `.m` utilities bundled within the dataset folder (see [Datasets/MI3/code](Datasets/MI3/code)).
 
 - Dataset-specific READMEs inside `Datasets/**` document channel mapping, filtering, and export parameters (e.g., [Datasets/MI3/README.md](Datasets/MI3/README.md)). Follow those instructions before running the notebook so the derivatives match the expected format.
 
@@ -58,11 +57,3 @@ The repository expects the MI3 BIDS derivative files under `Datasets/MI3`:
 7. Cell 9 evaluates both models, and Cell 10 renders color-coded confusion matrices plus a summary table.
 
 Weights are saved automatically via `torch.save(..., 'ModelWeights/lenet_*.pth')` for later inference.
-
-## Next steps
-
-- Add new ML models and try to surpass the 90% accuracy
-- Use transfer learning
-- Use atention mechanisms
-- Use a variable learning ratio depending on the size of the loss
-- For CNNs change the number and size of kernels, temporal and spatial convolution blocks

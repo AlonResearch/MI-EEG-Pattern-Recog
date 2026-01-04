@@ -54,10 +54,10 @@ All dependencies are pinned in `pyproject.toml` / `uv.lock` for reproducibility.
 
 7. **Download the MI3 dataset:**
 
-	The MI3 dataset is published in the paper [*A large electroencephalographic motor imagery dataset for electroencephalographic brain computer interfaces*](https://www.nature.com/articles/s41597-020-0535-2) (Cho et al., 2017). The raw data is hosted on **Harvard Dataverse**.
+	The MI3 dataset is published in the paper [*Multi-channel EEG recording during motor imagery of different joints from the same limb*](https://www.nature.com/articles/s41597-020-0535-2) (Cho et al., 2017). The raw data is hosted on **Harvard Dataverse**.
 
 	**Steps to download:**
-	1. Visit the Nature Scientific Data article: [https://www.nature.com/articles/s41597-020-0535-2](https://www.nature.com/articles/s41597-020-0535-2)
+	1. Visit the Nature Scientific Data article where it details the experimental method and data structure of the dataset: [https://www.nature.com/articles/s41597-020-0535-2](https://www.nature.com/articles/s41597-020-0535-2)
 	2. In the **Data Records** section, follow the link to the Harvard Dataverse repository or go directly to the DOI: [https://doi.org/10.7910/DVN/RBN3XG](https://doi.org/10.7910/DVN/RBN3XG)
 	3. On the Harvard Dataverse page, you'll see a list of files organized by subject. Locate **subject 011** files:
 		- Scroll through the file list or use the search box to filter by "sub-011"
@@ -89,15 +89,6 @@ All dependencies are pinned in `pyproject.toml` / `uv.lock` for reproducibility.
 		```
 	
 	**Note:** Pre-processed derivative files (`sub-011_eeg.mat`, `sub-011_eeg90hz.mat`) are already included in `Datasets/MI3/derivatives/` for immediate use. You only need to download the raw CNT files if you plan to re-run the MATLAB preprocessing scripts.
-
-## Dataset layout
-
-The repository expects the MI3 BIDS derivative files under `Datasets/MI3`:
-
-- `Datasets/MI3/derivatives/sub-011_eeg.mat` and `sub-011_eeg90hz.mat` – cleaned tensors generated from the bundled MATLAB script.
-- `Datasets/MI3/sourcedata/sub-011/ses-0Y/eeg/*.cnt` – raw CNT acquisitions for the single retained subject (used for re-exporting derivatives).
-
-- If you place the MI3 derivatives elsewhere, adjust the path in Cell 6 ("Loading the data") of the notebook.
 
 ## Preprocessing scripts
 

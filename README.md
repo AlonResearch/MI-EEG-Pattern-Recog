@@ -1,109 +1,254 @@
-# MI-EEG Motor Imagery Classification
+# MI-EEG Pattern Recognition
 
-Motor-imagery EEG trials from the MI3 dataset are classified with lightweight LENet variants. Two models are available:
+Reproducible motor-imagery EEG classification on the MI3 dataset with notebook-based training pipelines.
 
-- **LENet (Conv-only classifier block)** architecture.
-- **LENet_FCL (Full connected layer)** archtecture.
+This repository contains multiple model families (CNN, LSTM-CNN, graph neural network, transformer, and CSP+SVM) evaluated under a shared comparison contract for per-subject runs.
 
-Training, evaluation, and visualization live in `Notebooks/'datasetname'_'modelname'.ipynb`. Saved weights for the most recent training run of each model are stored under `ModelWeights/` as `'Modelname'_'datasetname'.pth`.
+## Quick Start
 
-## Environment
+| Goal | Notebook | Command |
+| --- | --- | --- |
+| Run SVM baseline | `Notebooks/MI3_SVM.ipynb` | `uv run jupyter nbconvert --to notebook --execute --inplace Notebooks/MI3_SVM.ipynb` |
+| Run LENet CNN | `Notebooks/MI3_CNN.ipynb` | `uv run jupyter nbconvert --to notebook --execute --inplace Notebooks/MI3_CNN.ipynb` |
+| Run LSTM-CNN | `Notebooks/MI3_LSTM_CNN.ipynb` | `uv run jupyter nbconvert --to notebook --execute --inplace Notebooks/MI3_LSTM_CNN.ipynb` |
+| Run DDGCNN | `Notebooks/MI3_Graph.ipynb` | `uv run jupyter nbconvert --to notebook --execute --inplace Notebooks/MI3_Graph.ipynb` |
+| Run EEG Transformer | `Notebooks/EEG_Transformer.ipynb` | `uv run jupyter nbconvert --to notebook --execute --inplace Notebooks/EEG_Transformer.ipynb` |
 
-- Python 3.11 (managed with [uv](https://docs.astral.sh/uv/))
-- PyTorch 2.5.1+cu124 (CUDA 12.4), torchvision 0.20+, torchaudio 2.5+
-- NumPy 2.1, pandas 2.2, SciPy 1.13, scikit-learn 1.5, matplotlib 3.9
+Notes:
+- Edit each notebook config cell before executing long runs.
+- Executing notebooks from the repository root writes run artifacts under `Notebooks/reports/comparison_ready/...`.
 
-All dependencies are pinned in `pyproject.toml` / `uv.lock` for reproducibility.
+## Project Scope
 
-## Setup
+- Dataset: MI3 motor-imagery EEG (3 classes: Rest, Elbow, Hand)
+- Problem type: 3-class EEG classification
+- Primary benchmark style: per-subject training/evaluation in batch mode (no pooled-subject training)
+- Split policy lock: stratified train/val/test with val=0.1, test=0.1, seed=42
+- Tuned-run policy: one-time Optuna tuning on a reference subject, then reuse tuned params for all subjects in that run
+- Research goal: reduce the cognitive disconnect in prosthetic BCI control by decoding joint-specific imagery within the same limb
+- Performance goal: exceed the reported 87.03% benchmark from the Deep Channel-Correlation Network on this same-limb task
+- Engineering goal: improve accuracy while maintaining practical computational efficiency
 
-1. **Clone the repository:**
-	```bash
-	git clone https://github.com/AlonResearch/MI-EEG-Pattern-Recog.git
-	```
+## Motivation and Impact
 
-2. **Navigate to the project folder:**
-	```bash
-	cd MI-EEG-Pattern-Recog
-	```
-	
-	**Or open the folder in your IDE:**
-	- **VS Code:** `code MI-EEG-Pattern-Recog` or File → Open Folder
-	- **PyCharm:** File → Open → select the `MI-EEG-Pattern-Recog` folder
-	- **Terminal/Command Prompt:** Simply `cd` into the directory as shown above
+Many BCI prosthetic systems map unrelated imagined movements to prosthetic actions (for example, imagining a foot movement to command a hand action). This creates a cognitive disconnect and increases mental load.
 
-3. **Install uv (once):** 
-	```bash
-	pip install uv
-	```
+This project targets a more intuitive alternative: decoding fine-grained motor imagery from different joints of the same limb (Hand vs Elbow, plus Rest). If successful, this improves control naturalness for users and advances scientific understanding of how overlapping motor-cortex patterns encode subtle movement intent.
 
-4. **Sync the environment:**
-	```bash
-	uv sync
-	```
+## Inference Problem
 
-5. **Activate the virtualenv (optional):** `uv venv && uv pip install -r requirements.txt` is not required; you can run commands via `uv run` directly.
+This repository solves a supervised 3-class EEG time-series classification problem.
 
-6. **Verify CUDA:**
-	```bash
-	uv run python - <<'PY'
-	import torch
-	print(torch.__version__, torch.cuda.is_available(), torch.cuda.get_device_name(0))
-	PY
-	```
+- Input per trial: multivariate EEG matrix `X in R^(C x T)`
+   - `C = 62` channels
+   - `T = 800` samples for 4 seconds at 200 Hz
+- Output per trial: one label in `{0,1,2}`
+   - `0 = Rest`
+   - `1 = Hand`
+   - `2 = Elbow`
 
-7. **Download the MI3 dataset:**
+Formal objective:
 
-	The MI3 dataset is published in the paper [*Multi-channel EEG recording during motor imagery of different joints from the same limb*](https://www.nature.com/articles/s41597-020-0535-2) (Cho et al., 2017). The raw data is hosted on **Harvard Dataverse**.
+- Learn `f: R^(62 x 800) -> {0,1,2}` from labeled trials.
 
-	**Steps to download:**
-	1. Visit the Nature Scientific Data article where it details the experimental method and data structure of the dataset: [https://www.nature.com/articles/s41597-020-0535-2](https://www.nature.com/articles/s41597-020-0535-2)
-	2. In the **Data Records** section, follow the link to the Harvard Dataverse repository or go directly to the DOI: [https://doi.org/10.7910/DVN/RBN3XG](https://doi.org/10.7910/DVN/RBN3XG)
-	3. On the Harvard Dataverse page, you'll see a list of files organized by subject. Locate **subject 011** files:
-		- Scroll through the file list or use the search box to filter by "sub-011"
-		- Find the raw CNT files for sessions 01 and 02:
-			- `sub-011_ses-01_task-motorimagery_eeg.cnt`
-			- `sub-011_ses-02_task-motorimagery_eeg.cnt`
-	4. Download each file:
-		- Click on the filename to view file details
-		- Click the **Download** button (you may need to accept terms of use)
-		- Alternatively, click the checkbox next to each file and use the **Download** button at the top to download multiple files at once
-	5. Create the required directory structure in your project folder:
-		```bash
-		mkdir -p Datasets/MI3/sourcedata/sub-011/ses-01/eeg
-		mkdir -p Datasets/MI3/sourcedata/sub-011/ses-02/eeg
-		```
-	6. Place the downloaded files in the following directory structure:
-		```
-		MI-EEG-Pattern-Recog/
-		└── Datasets/
-			└── MI3/
-				└── sourcedata/
-					└── sub-011/
-						├── ses-01/
-						│   └── eeg/
-						│       └── sub-011_ses-01_task-motorimagery_eeg.cnt
-						└── ses-02/
-							└── eeg/
-								└── sub-011_ses-02_task-motorimagery_eeg.cnt
-		```
-	
-	**Note:** Pre-processed derivative files (`sub-011_eeg.mat`, `sub-011_eeg90hz.mat`) are already included in `Datasets/MI3/derivatives/` for immediate use. You only need to download the raw CNT files if you plan to re-run the MATLAB preprocessing scripts.
+Practical challenge:
 
-## Preprocessing scripts
+- EEG has low signal-to-noise ratio and high inter-subject variability.
+- Hand-vs-Elbow imagery activates partially overlapping cortical regions, making class boundaries subtle.
 
-- Raw-to-mat conversion lives in the MATLAB `.m` utilities bundled within the dataset folder (see [Datasets/MI3/code](Datasets/MI3/code)).
+## Repository Layout
 
-- Dataset-specific READMEs inside `Datasets/**` document channel mapping, filtering, and export parameters (e.g., [Datasets/MI3/README.md](Datasets/MI3/README.md)). Follow those instructions before training.
+```text
+.
+├── Datasets/
+│   └── MI3/
+│       ├── code/                 # MATLAB preprocessing scripts and channel dictionaries
+│       ├── derivatives/          # Preprocessed .mat files (sub-001 ... sub-025)
+│       └── README.md             # Dataset and preprocessing notes
+├── Docs/
+├── ModelWeights/                 # Saved model checkpoints
+├── Notebooks/
+│   ├── MI3_CNN.ipynb
+│   ├── MI3_LSTM_CNN.ipynb
+│   ├── MI3_Graph.ipynb
+│   ├── EEG_Transformer.ipynb
+│   ├── MI3_SVM.ipynb
+│   └── reports/
+│       └── comparison_ready/     # Standardized run artifacts for model comparison
+├── pyproject.toml
+└── uv.lock
+```
 
-## Running experiments
+## Models and Entry Notebooks
 
-1. **Launch VS Code / Jupyter** and open `Notebooks/MI3_CNN.ipynb`.
-2. Run Cells 1–3 to validate the GPU environment.
-3. Cell 4 defines helper functions (`data_loader`, `train_ann`, etc.). Rerun it after any edits.
-4. Cell 5 instantiates the LENet and LENet_FCL architectures (PyTorch modules).
-5. Cell 6 loads and balances the MI3 dataset (optional `REDUCE_REST` knob to undersample the rest class).
-6. Cells 7–8 train the LENet/LENet_FCL variants. Hyperparameters (epochs, batch size, dropout) are declared at the top of each cell.
-7. Cell 9 evaluates both models, and Cell 10 renders color-coded confusion matrices plus a summary table.
+### Model Strategy and Rationale
 
-Weights are saved automatically via `torch.save(..., 'ModelWeights/lenet_*.pth')` for later inference.
+This repository benchmarks several model families, from interpretable classical methods to modern deep learning architectures.
+
+1. Traditional baseline (CSP/FBCSP + SVM)
+- Purpose: establish a strong classical baseline and quantify gains from learned deep features.
+- Notebook: `Notebooks/MI3_SVM.ipynb`
+
+2. Multi-scale CNNs (LENet-style / EEG-focused CNN)
+- Purpose: capture local temporal and spatial EEG patterns with efficient convolutions.
+- Notebook: `Notebooks/MI3_CNN.ipynb`
+
+3. Hybrid recurrent models (CNN-LSTM)
+- Purpose: combine spatial feature extraction with temporal dynamics modeling over the full trial.
+- Notebook: `Notebooks/MI3_LSTM_CNN.ipynb`
+
+4. Transformer/attention models
+- Purpose: model long-range dependencies and prioritize informative channels/time segments.
+- Notebook: `Notebooks/EEG_Transformer.ipynb`
+
+5. Graph models (dynamic channel-connectivity learning)
+- Purpose: represent EEG electrodes as a graph and learn connectivity signatures for same-limb discrimination.
+- Notebook: `Notebooks/MI3_Graph.ipynb`
+
+| Model family | Notebook | Typical output directory |
+| --- | --- | --- |
+| LENet CNN | `Notebooks/MI3_CNN.ipynb` | `Notebooks/reports/comparison_ready/LENet/{run_tag}/` |
+| LSTM-CNN | `Notebooks/MI3_LSTM_CNN.ipynb` | `Notebooks/reports/comparison_ready/lstm_cnn/{run_tag}/` |
+| DDGCNN (graph) | `Notebooks/MI3_Graph.ipynb` | `Notebooks/reports/comparison_ready/ddgcnn/{run_tag}/` |
+| EEG Transformer | `Notebooks/EEG_Transformer.ipynb` | `Notebooks/reports/comparison_ready/eeg_transformer/{run_tag}/` |
+| CSP + SVM | `Notebooks/MI3_SVM.ipynb` | `Notebooks/reports/comparison_ready/svm/{run_tag}/` |
+
+Notes:
+- Current run artifacts are organized under `Notebooks/reports/comparison_ready/`.
+- Check each notebook config cell (`NotebookConfig`) before launching long runs.
+
+## Data
+
+### Included in this repository
+
+- Preprocessed MI3 derivatives in `Datasets/MI3/derivatives/`:
+  - `sub-001_eeg200hz.mat` ... `sub-025_eeg200hz.mat`
+- BIDS-style metadata files under `Datasets/MI3/`
+
+### Data volume and label quality
+
+- Subjects: 25 healthy participants
+- Approximate labeled trials: 22,500 total
+- Task labels: Rest / Hand / Elbow motor imagery
+- Label quality: original data collection used EMG monitoring to reject physical movement contamination; derivatives include artifact-removal and filtering workflow
+- Privacy and access: public, anonymized, EEG-BIDS structured dataset
+
+### Preprocessed 200Hz derivatives download
+
+If your local `Datasets/MI3/derivatives/` folder is missing files, download the preprocessed 200Hz derivatives (already formatted for the notebook data loaders) from:
+
+- https://drive.google.com/drive/folders/19c4yGRKv47XKby7k4ymT3Ne1zlw_XVQV?usp=sharing
+
+Place all downloaded `.mat` files under:
+
+- `Datasets/MI3/derivatives/`
+
+### Optional raw data (if you need to reprocess)
+
+Raw CNT files are available from the public MI3 release:
+- Scientific Data article: https://www.nature.com/articles/s41597-020-0535-2
+- Dataverse DOI: https://doi.org/10.7910/DVN/RBN3XG
+
+For MATLAB preprocessing requirements and plugin setup, see:
+- `Datasets/MI3/README.md`
+- `Datasets/MI3/code/MI3_process.m`
+
+## Prior Work
+
+Key related references for this same-limb MI setting:
+
+- FBCSP baseline for MI BCI: https://doi.org/10.1109/IJCNN.2008.4634130
+- Same-limb MI classification (hand/elbow/rest): https://doi.org/10.1371/journal.pone.0121896
+- Time-domain same-limb MI features: https://doi.org/10.1371/journal.pone.0174161
+- EEGNet: https://doi.org/10.1088/1741-2552/aace8c
+- DeepConvNet EEG decoding: https://doi.org/10.1002/hbm.23730
+- CNN-LSTM MI decoding: https://doi.org/10.1016/j.bspc.2021.103342
+- Deep channel-correlation network (87.03 benchmark): https://doi.org/10.1109/TNSRE.2019.2953121
+- Channel-attention MLP-Mixer for MI: https://doi.org/10.1109/ICASSP43922.2022.9747488
+- Dynamic graph CNN for EEG modeling: https://arxiv.org/abs/1809.02660
+
+## Environment and Installation
+
+### Requirements
+
+- Python 3.11
+- CUDA-compatible PyTorch build (configured to use cu124 index in `pyproject.toml`)
+- uv package manager (recommended)
+
+### Setup
+
+```bash
+git clone https://github.com/AlonResearch/MI-EEG-Pattern-Recog.git
+cd MI-EEG-Pattern-Recog
+pip install uv
+uv sync
+```
+
+### Quick verification
+
+```bash
+uv run python -c "import torch; print(torch.__version__); print('cuda:', torch.cuda.is_available())"
+```
+
+## How to Run Experiments
+
+1. Open a notebook from `Notebooks/`.
+2. In the config cell, set at minimum:
+   - subject range (`subject_start`, `subject_end`)
+   - run length (`epochs` or model-specific equivalent)
+   - tuning flags (`enable_tuning`, `n_trials`, `tuning_subject_id`)
+3. Keep split-lock defaults unchanged:
+   - `split_strategy = stratified_train_val_test`
+   - `val_size = 0.1`, `test_size = 0.1`, `split_seed = 42`
+4. Run all cells from top to bottom in a fresh kernel.
+5. Collect outputs from the run directory printed by the notebook.
+6. Compare runs in `Notebooks/reports/comparison_ready/`.
+
+## Reproducibility Contract
+
+The upgraded notebooks are designed around these rules:
+
+- Per-subject execution in batch mode (no pooled-subject training mode)
+- Deterministic split settings across models
+- Explicit class order: `(Rest, Elbow, Hand)`
+- One-time tuning on `tuning_subject_id` and reuse of tuned params for the rest of subjects in the same run
+- Standardized run artifacts for cross-model comparison
+
+## Expected Run Artifacts
+
+Most comparison-ready runs export a subset of:
+
+- `run_manifest.json`
+- `metrics_subject_level.csv`
+- `metrics_subject_level.jsonl`
+- `metrics_summary.json`
+- `confusion_matrix_subject_level.npz`
+- `training_history_subject_level.jsonl`
+- `fig_training_curves.png`
+- `fig_confusion_matrix.png`
+- `run.log`
+- `best_params_sub-XXX.json` (when tuning is enabled)
+- model checkpoint (`*_best.pth`) for PyTorch models
+
+## Using Saved Weights
+
+Pretrained checkpoints are available in `ModelWeights/`.
+
+Current files include:
+- `MI3_DDGCNN_k3_f128_b3_20260118_200434.pth`
+- `MI3-LSTM-CNN.pth`
+
+To reuse a checkpoint, load it in the corresponding notebook/model code path with the exact same architecture definition used during training.
+
+## Common Pitfalls
+
+- Running notebook cells out of order can invalidate split and output assumptions.
+- Running from different working directories can change where report folders are created.
+- Changing label order or split settings breaks comparability across models.
+- Tuning subject must exist in selected subject files for the active run.
+
+## Citation
+
+If you use this repository, cite the MI3 dataset source:
+
+Ma, X. et al. Multi-channel EEG recordings during 3,936 grasp and elbow movement executions and imaginations. Scientific Data 7, 244 (2020). https://doi.org/10.1038/s41597-020-0535-2

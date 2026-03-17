@@ -1,0 +1,56 @@
+{
+  "schema_version": "1.0",
+  "model_name": "ddgcnn",
+  "run_tag": "20260317_173739",
+  "generated_at": "2026-03-17T17:51:25.108626Z",
+  "artifacts": {
+    "run_manifest.json": "run_manifest.json",
+    "run.log": "run.log",
+    "metrics_subject_level.csv": "metrics_subject_level.csv",
+    "metrics_subject_level.jsonl": "metrics_subject_level.jsonl",
+    "metrics_summary.json": "metrics_summary.json",
+    "confusion_matrix_subject_level.npz": "confusion_matrix_subject_level.npz",
+    "training_history_subject_level.jsonl": "training_history_subject_level.jsonl",
+    "fig_training_curves.png": "fig_training_curves.png",
+    "fig_confusion_matrix.png": "fig_confusion_matrix.png"
+  },
+  "per_subject_artifacts": {
+    "root": "subjects",
+    "files": [
+      "fig_training_curves_sub-XXX.png",
+      "fig_confusion_matrix_sub-XXX.png",
+      "confusion_matrix_sub-XXX.npz"
+    ]
+  },
+  "data_inputs": {
+    "subject_mode": "batch",
+    "execution_mode": "per_subject",
+    "selected_files": [
+      "c:\\Users\\Alon-TUF\\Desktop\\WIP\\New folder\\MI-EEG-Pattern-Recog\\Datasets\\MI3\\derivatives\\sub-016_eeg200hz.mat",
+      "c:\\Users\\Alon-TUF\\Desktop\\WIP\\New folder\\MI-EEG-Pattern-Recog\\Datasets\\MI3\\derivatives\\sub-017_eeg200hz.mat",
+      "c:\\Users\\Alon-TUF\\Desktop\\WIP\\New folder\\MI-EEG-Pattern-Recog\\Datasets\\MI3\\derivatives\\sub-018_eeg200hz.mat"
+    ],
+    "subject_range": [
+      16,
+      18
+    ]
+  },
+  "split_policy": {
+    "split_strategy": "stratified_train_val_test",
+    "val_size": 0.1,
+    "test_size": 0.1,
+    "split_seed": 42,
+    "is_stratified": true
+  },
+  "notes": {
+    "assumptions": [
+      "MI3 labels are 0-indexed: 0=Rest, 1=Elbow, 2=Hand (do NOT subtract 1)",
+      "All .mat files contain all_data and all_label keys",
+      "Validation split drives model selection; test split is final-only"
+    ],
+    "warnings": [],
+    "open_items": [
+      "Restore epochs=600 and full subjects before benchmark run"
+    ]
+  }
+}

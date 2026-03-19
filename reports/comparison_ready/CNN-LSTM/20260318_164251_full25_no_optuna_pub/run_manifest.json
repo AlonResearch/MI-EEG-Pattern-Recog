@@ -1,0 +1,71 @@
+{
+  "schema_version": "1.0",
+  "model_name": "CNN-LSTM",
+  "run_tag": "20260318_164251_full25_no_optuna_pub",
+  "generated_at": "2026-03-18T23:46:14.490144Z",
+  "artifacts": {
+    "run_manifest.json": "run_manifest.json",
+    "run.log": "run.log",
+    "metrics_subject_level.csv": "metrics_subject_level.csv",
+    "metrics_subject_level.jsonl": "metrics_subject_level.jsonl",
+    "metrics_summary.json": "metrics_summary.json",
+    "confusion_matrix_subject_level.npz": "confusion_matrix_subject_level.npz",
+    "training_history_subject_level.jsonl": "training_history_subject_level.jsonl",
+    "fig_training_curves.png": "fig_training_curves.png",
+    "fig_confusion_matrix.png": "fig_confusion_matrix.png"
+  },
+  "data_inputs": {
+    "subject_mode": "batch",
+    "execution_mode": "per_subject",
+    "selected_files": [
+      "c:\\Users\\Alon-TUF\\Desktop\\WIP\\New folder\\MI-EEG-Pattern-Recog\\Datasets\\MI3\\derivatives\\sub-001_eeg200hz.mat",
+      "c:\\Users\\Alon-TUF\\Desktop\\WIP\\New folder\\MI-EEG-Pattern-Recog\\Datasets\\MI3\\derivatives\\sub-002_eeg200hz.mat",
+      "c:\\Users\\Alon-TUF\\Desktop\\WIP\\New folder\\MI-EEG-Pattern-Recog\\Datasets\\MI3\\derivatives\\sub-003_eeg200hz.mat",
+      "c:\\Users\\Alon-TUF\\Desktop\\WIP\\New folder\\MI-EEG-Pattern-Recog\\Datasets\\MI3\\derivatives\\sub-004_eeg200hz.mat",
+      "c:\\Users\\Alon-TUF\\Desktop\\WIP\\New folder\\MI-EEG-Pattern-Recog\\Datasets\\MI3\\derivatives\\sub-005_eeg200hz.mat",
+      "c:\\Users\\Alon-TUF\\Desktop\\WIP\\New folder\\MI-EEG-Pattern-Recog\\Datasets\\MI3\\derivatives\\sub-006_eeg200hz.mat",
+      "c:\\Users\\Alon-TUF\\Desktop\\WIP\\New folder\\MI-EEG-Pattern-Recog\\Datasets\\MI3\\derivatives\\sub-007_eeg200hz.mat",
+      "c:\\Users\\Alon-TUF\\Desktop\\WIP\\New folder\\MI-EEG-Pattern-Recog\\Datasets\\MI3\\derivatives\\sub-008_eeg200hz.mat",
+      "c:\\Users\\Alon-TUF\\Desktop\\WIP\\New folder\\MI-EEG-Pattern-Recog\\Datasets\\MI3\\derivatives\\sub-009_eeg200hz.mat",
+      "c:\\Users\\Alon-TUF\\Desktop\\WIP\\New folder\\MI-EEG-Pattern-Recog\\Datasets\\MI3\\derivatives\\sub-010_eeg200hz.mat",
+      "c:\\Users\\Alon-TUF\\Desktop\\WIP\\New folder\\MI-EEG-Pattern-Recog\\Datasets\\MI3\\derivatives\\sub-011_eeg200hz.mat",
+      "c:\\Users\\Alon-TUF\\Desktop\\WIP\\New folder\\MI-EEG-Pattern-Recog\\Datasets\\MI3\\derivatives\\sub-012_eeg200hz.mat",
+      "c:\\Users\\Alon-TUF\\Desktop\\WIP\\New folder\\MI-EEG-Pattern-Recog\\Datasets\\MI3\\derivatives\\sub-013_eeg200hz.mat",
+      "c:\\Users\\Alon-TUF\\Desktop\\WIP\\New folder\\MI-EEG-Pattern-Recog\\Datasets\\MI3\\derivatives\\sub-014_eeg200hz.mat",
+      "c:\\Users\\Alon-TUF\\Desktop\\WIP\\New folder\\MI-EEG-Pattern-Recog\\Datasets\\MI3\\derivatives\\sub-015_eeg200hz.mat",
+      "c:\\Users\\Alon-TUF\\Desktop\\WIP\\New folder\\MI-EEG-Pattern-Recog\\Datasets\\MI3\\derivatives\\sub-016_eeg200hz.mat",
+      "c:\\Users\\Alon-TUF\\Desktop\\WIP\\New folder\\MI-EEG-Pattern-Recog\\Datasets\\MI3\\derivatives\\sub-017_eeg200hz.mat",
+      "c:\\Users\\Alon-TUF\\Desktop\\WIP\\New folder\\MI-EEG-Pattern-Recog\\Datasets\\MI3\\derivatives\\sub-018_eeg200hz.mat",
+      "c:\\Users\\Alon-TUF\\Desktop\\WIP\\New folder\\MI-EEG-Pattern-Recog\\Datasets\\MI3\\derivatives\\sub-019_eeg200hz.mat",
+      "c:\\Users\\Alon-TUF\\Desktop\\WIP\\New folder\\MI-EEG-Pattern-Recog\\Datasets\\MI3\\derivatives\\sub-020_eeg200hz.mat",
+      "c:\\Users\\Alon-TUF\\Desktop\\WIP\\New folder\\MI-EEG-Pattern-Recog\\Datasets\\MI3\\derivatives\\sub-021_eeg200hz.mat",
+      "c:\\Users\\Alon-TUF\\Desktop\\WIP\\New folder\\MI-EEG-Pattern-Recog\\Datasets\\MI3\\derivatives\\sub-022_eeg200hz.mat",
+      "c:\\Users\\Alon-TUF\\Desktop\\WIP\\New folder\\MI-EEG-Pattern-Recog\\Datasets\\MI3\\derivatives\\sub-023_eeg200hz.mat",
+      "c:\\Users\\Alon-TUF\\Desktop\\WIP\\New folder\\MI-EEG-Pattern-Recog\\Datasets\\MI3\\derivatives\\sub-024_eeg200hz.mat",
+      "c:\\Users\\Alon-TUF\\Desktop\\WIP\\New folder\\MI-EEG-Pattern-Recog\\Datasets\\MI3\\derivatives\\sub-025_eeg200hz.mat"
+    ],
+    "subject_range": [
+      1,
+      25
+    ]
+  },
+  "split_policy": {
+    "split_strategy": "stratified_train_val_test",
+    "val_size": 0.1,
+    "test_size": 0.1,
+    "split_seed": 42,
+    "is_stratified": true
+  },
+  "notes": {
+    "assumptions": [
+      "MI3 labels are 0-indexed: 0=Rest, 1=Elbow, 2=Hand",
+      "all_data/all_label keys exist in valid files",
+      "Model selection uses validation split only",
+      "Batch mode is always per-subject only (no pooled mode)"
+    ],
+    "warnings": [],
+    "open_items": [
+      "Set epochs=600 and full subject range before final benchmark"
+    ]
+  }
+}

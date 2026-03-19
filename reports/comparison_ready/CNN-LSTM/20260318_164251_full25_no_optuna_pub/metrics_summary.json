@@ -1,0 +1,24 @@
+{
+  "schema_version": "1.0",
+  "model_name": "CNN-LSTM",
+  "run_tag": "20260318_164251_full25_no_optuna_pub",
+  "class_order": [
+    "Rest",
+    "Elbow",
+    "Hand"
+  ],
+  "n_subjects_total": 25,
+  "n_subjects_success": 25,
+  "n_subjects_failed": 0,
+  "aggregate_metrics": {
+    "overall_accuracy": 0.5791111111111111,
+    "macro_f1": 0.5709274573057492
+  },
+  "split_policy": {
+    "split_strategy": "stratified_train_val_test",
+    "val_size": 0.1,
+    "test_size": 0.1,
+    "split_seed": 42,
+    "is_stratified": true
+  }
+}

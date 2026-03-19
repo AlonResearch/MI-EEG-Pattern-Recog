@@ -1,90 +1,95 @@
-# MI3 Dataset Card
+Readme.MD
+# Dataset Description: Motor Imagery with Three Classes (Hand, Elbow, Rest)
 
-Dataset documentation for the MI3 motor-imagery EEG subset used in this repository.
+## Output File Structure
+- **File Format**: MATLAB .mat file
+- **Current File Name Pattern**: `sub-XXX_eeg200hz.mat` (for example: `sub-011_eeg200hz.mat`)
+- **Main Variables**:
+  - `all_data`: 3D array of shape [trials, channels, time_points]
+  - `all_label`: 1D array of shape [trials] containing class labels
 
-## Summary
+## Data Specifications
 
-- Name: MI3 (motor imagery EEG)
-- Subjects: 25
-- Classes: 3 (`Rest`, `Elbow`, `Hand`)
-- Task: 3-class motor-imagery classification
-- Typical training input: subject-level `.mat` files in `derivatives/`
+### Dimensions & Properties
+- **Number of Trials**: 900 (300 Hand, 300 Elbow, 300 Rest)
+- **Number of Channels**: 62 (EEG channels without EOG and EMG)
+- **Time Points per Trial**: ~800 (4 seconds at 200Hz sampling rate)
+- **Classes**:
+  - 0: Rest state
+  - 1: Elbow movement imagery
+  - 2: Hand movement imagery
 
-Reference publication and release:
-- https://www.nature.com/articles/s41597-020-0535-2
-- https://doi.org/10.7910/DVN/RBN3XG
+### Preprocessing Applied
+- Common Average Reference (CAR)
+- Bandpass filtered: 0 to 40 Hz
+- Resampled to 200 Hz
+- Artifact removal using AAR (Automatic Artifact Removal)
+- 4-second trial segmentation aligned with motor imagery task
 
-## Folder Contents
+## Parameters for Data Loader
 
-```text
-MI3/
-├── dataset_description.json
-├── participants.json
-├── participants.tsv
-├── task-motorimagery_*.json/.tsv
-├── code/
-│   ├── MI3_process.m
-│   ├── channel_dict.ced
-│   └── Customchannel_dict.ced
-└── derivatives/
-    ├── sub-001_eeg200hz.mat
-    ├── ...
-    └── sub-025_eeg200hz.mat
+```python
+# Data loading parameters
+batch_size = 64
+val_size = 0.1
+test_size = 0.1
+split_seed = 42
+
+# Data loader function call example
+from sklearn.model_selection import train_test_split
+import scipy.io as scio
+
+data = scio.loadmat('Datasets/MI3/derivatives/sub-011_eeg200hz.mat')
+all_data = data['all_data']  # Shape: [trials, channels, time_points]
+all_label = data['all_label'].ravel()  # Shape: [trials]
+
+# Split policy used in updated notebooks:
+# stratified train/val/test with val=0.1, test=0.1, seed=42
+X_train_val, X_test, y_train_val, y_test = train_test_split(
+  all_data,
+  all_label,
+  test_size=test_size,
+  stratify=all_label,
+  random_state=split_seed,
+)
+
+val_relative = val_size / (1.0 - test_size)
+X_train, X_val, y_train, y_val = train_test_split(
+  X_train_val,
+  y_train_val,
+  test_size=val_relative,
+  stratify=y_train_val,
+  random_state=split_seed,
+)
+
+# For PyTorch data loaders (same convention as notebooks)
+train_loader = data_loader(X_train, y_train, batch=batch_size, shuffle=True)
+val_loader = data_loader(X_val, y_val, batch=batch_size, shuffle=False)
+test_loader = data_loader(X_test, y_test, batch=batch_size, shuffle=False)
 ```
 
-## Preprocessed Derivatives Download (200Hz)
+## Current MI3 Label Mapping (0-indexed)
 
-The preprocessed MI3 derivative files at 200Hz (formatted for the notebook data loaders) can be downloaded from:
+- `0`: Rest state
+- `1`: Elbow movement imagery
+- `2`: Hand movement imagery
 
-- https://drive.google.com/drive/folders/19c4yGRKv47XKby7k4ymT3Ne1zlw_XVQV?usp=sharing
+This is the label mapping used across the updated notebooks and report exports.
 
-After download, place the `.mat` files in:
+## Recommended ANN Model Configuration
 
-- `Datasets/MI3/derivatives/`
+- **Input Shape**: [batch_size, 1, channels, time_points] for 2D CNN-style models
+- **Output Shape**: 3 classes (for Rest, Elbow, Hand)
+- **Suggested Architecture**: Temporal-Spatial CNN (like LENet in your script)
+  - Temporal convolutions for feature extraction across time
+  - Spatial convolutions for relationships between channels
+  - Pooling layers to reduce dimensions
+  - Fully connected output layer for classification
 
-## File Contract Used by Notebooks
+## Notes for ANN to SNN Conversion
+- Ensure ReLU activations are used (compatible with spiking neurons)
+- Avoid using batch normalization layers if possible (harder to convert)
+- Consider model quantization constraints during training
+- Time steps (T) for the SNN: 100 (as in your script)
 
-Each derivative file is expected to include:
-
-- `all_data`: EEG tensor (loaded into `(N, C, T)` by notebook loaders)
-- `all_label`: labels vector `(N,)`
-
-Class encoding used across notebook pipelines:
-
-- `0 = Rest`
-- `1 = Elbow`
-- `2 = Hand`
-
-## Preprocessing (Optional)
-
-Only required if regenerating derivatives from raw CNT files.
-
-Main script:
-
-- `code/MI3_process.m`
-
-Typical processing steps:
-
-1. Load raw CNT recordings by subject/session.
-2. Apply channel mapping using `.ced` files.
-3. Filter and re-reference EEG.
-4. Run artifact-removal steps in EEGLAB workflow.
-5. Export subject-level `.mat` tensors for model notebooks.
-
-## MATLAB / EEGLAB Dependencies
-
-Install in your EEGLAB environment before running preprocessing:
-
-- EEGLAB core
-- Neuroscan CNT import plugin (`neuroscanio`)
-- EEGLAB BIDS tools
-- BioSig
-- AAR plugin
-
-Also confirm the `eeglab_path` value in preprocessing scripts points to your local installation.
-
-## Validation Checklist
-
-- Confirm each `.mat` file includes `all_data` and `all_label`.
-- Check that subject files have compatible channel/time dimensions before concatenation.
-- Keep class order and label mapping unchanged for cross-model comparability.
+This dataset is suitable for the LENet architecture in your provided code, which was specifically designed for motor imagery classification tasks.

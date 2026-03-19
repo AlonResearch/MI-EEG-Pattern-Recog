@@ -33,7 +33,7 @@ Notes:
 
 Many BCI prosthetic systems map unrelated imagined movements to prosthetic actions (for example, imagining a foot movement to command a hand action). This creates a cognitive disconnect and increases mental load.
 
-This project targets a more intuitive alternative: decoding fine-grained motor imagery from different joints of the same limb (Hand vs Elbow, plus Rest). If successful, this improves control naturalness for users and advances scientific understanding of how overlapping motor-cortex patterns encode subtle movement intent.
+This project targets a more intuitive alternative: decoding fine-grained motor imagery from different joints of the same limb (Elbow vs Hand, plus Rest). If successful, this improves control naturalness for users and advances scientific understanding of how overlapping motor-cortex patterns encode subtle movement intent.
 
 ## Inference Problem
 
@@ -44,8 +44,8 @@ This repository solves a supervised 3-class EEG time-series classification probl
    - `T = 800` samples for 4 seconds at 200 Hz
 - Output per trial: one label in `{0,1,2}`
    - `0 = Rest`
-   - `1 = Hand`
-   - `2 = Elbow`
+   - `1 = Elbow`
+   - `2 = Hand`
 
 Formal objective:
 
@@ -54,7 +54,7 @@ Formal objective:
 Practical challenge:
 
 - EEG has low signal-to-noise ratio and high inter-subject variability.
-- Hand-vs-Elbow imagery activates partially overlapping cortical regions, making class boundaries subtle.
+- Elbow-vs-Hand imagery activates partially overlapping cortical regions, making class boundaries subtle.
 
 ## Repository Layout
 
@@ -129,7 +129,7 @@ Notes:
 
 - Subjects: 25 healthy participants
 - Approximate labeled trials: 22,500 total
-- Task labels: Rest / Hand / Elbow motor imagery
+- Task labels: Rest / Elbow / Hand motor imagery
 - Label quality: original data collection used EMG monitoring to reject physical movement contamination; derivatives include artifact-removal and filtering workflow
 - Privacy and access: public, anonymized, EEG-BIDS structured dataset
 

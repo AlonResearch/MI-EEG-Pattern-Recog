@@ -1,0 +1,24 @@
+{
+  "schema_version": "1.0",
+  "model_name": "LENet",
+  "run_tag": "20260319_215417",
+  "class_order": [
+    "Rest",
+    "Elbow",
+    "Hand"
+  ],
+  "n_subjects_total": 25,
+  "n_subjects_success": 25,
+  "n_subjects_failed": 0,
+  "aggregate_metrics": {
+    "overall_accuracy": 0.5475555555555556,
+    "macro_f1": 0.542418247535862
+  },
+  "split_policy": {
+    "split_strategy": "stratified_train_val_test",
+    "val_size": 0.1,
+    "test_size": 0.1,
+    "split_seed": 42,
+    "is_stratified": true
+  }
+}

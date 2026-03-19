@@ -88,6 +88,8 @@ def main() -> None:
     infer_out_dir = ckpt_state_path.parent / args.output_subdir
     infer_out_dir.mkdir(parents=True, exist_ok=True)
     print(f"Saída (inferência) em: {infer_out_dir}")
+    
+    subject_results = []
 
     for run_item in run_subjects:
         sid = run_item["subject_id"]
@@ -116,6 +118,13 @@ def main() -> None:
 
         acc_s = np.mean(y_true_s == y_pred_s)
         print(f"  acc={acc_s:.3f}")
+
+        subject_results.append({
+            "subject_id": sid,
+            "accuracy": acc_s * 100.0,
+            "total_trials": len(subject_labels),
+            "test_trials": len(y_true_s)
+        })
 
         # --- PLOTAGEM COMBINADA (Counts e Percent) ---
         fig, axes = plt.subplots(1, 2, figsize=(16, 7))
@@ -162,6 +171,48 @@ def main() -> None:
         )
 
         print(f"  Salvo: {out_path}")
+
+    # --- NOVO: GERAR GRÁFICO COMPARATIVO FINAL ---
+    if subject_results:
+        # Ordenar por acurácia
+        subject_results.sort(key=lambda x: x["accuracy"], reverse=False) # reverse=False para o plot horizontal (maiores no topo)
+        
+        s_ids = [r["subject_id"] for r in subject_results]
+        accs = [r["accuracy"] for r in subject_results]
+        
+        # Cores baseadas em thresholds
+        colors = []
+        for a in accs:
+            if a >= 80:
+                colors.append("#2ecc71") # Verde
+            elif a >= 60:
+                colors.append("#f39c12") # Laranja
+            else:
+                colors.append("#e74c3c") # Vermelho
+
+        fig, ax = plt.subplots(figsize=(10, len(s_ids) * 0.4 + 2))
+        bars = ax.barh(s_ids, accs, color=colors, edgecolor="black", height=0.7)
+        
+        # Linha vertical de referência (Chance ou Threshold)
+        ax.axvline(x=50, color="gray", linestyle="--", alpha=0.7, label="50% Ref")
+        ax.axvline(x=33.3, color="red", linestyle=":", alpha=0.5, label="Chance (33%)")
+
+        # Labels e títulos
+        ax.set_xlabel("Overall Accuracy (%)", fontweight='bold')
+        ax.set_title(f"Classification Accuracy by Subject (Ranked)\n{cfg.model_name.upper()} - Run: {run_tag}", fontsize=14, fontweight='bold')
+        ax.set_xlim(0, 100)
+        ax.grid(axis='x', linestyle=':', alpha=0.6)
+        
+        # Adicionar o valor da acurácia no fim de cada barra
+        for bar in bars:
+            width = bar.get_width()
+            ax.text(width + 1, bar.get_y() + bar.get_height()/2, f'{width:.1f}%', va='center')
+
+        plt.tight_layout()
+        summary_plot_path = infer_out_dir / "summary_accuracy_all_subjects_ranked.png"
+        fig.savefig(summary_plot_path, dpi=150)
+        plt.close(fig)
+        print(f"\n[OK] Gráfico de resumo gerado em: {summary_plot_path}")
 
 
 if __name__ == "__main__":

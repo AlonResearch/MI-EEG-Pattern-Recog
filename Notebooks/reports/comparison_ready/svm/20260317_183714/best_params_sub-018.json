@@ -1,0 +1,15 @@
+{
+  "model_name": "svm",
+  "run_tag": "20260317_183714",
+  "tuning_subject_id": "sub-018",
+  "param_source": "tuned_from_sub-018",
+  "params": {
+    "svm_c_linear": 1.0,
+    "svm_c_rbf": 398.1528489538197,
+    "svm_gamma_rbf": 0.2077369322761408,
+    "csp_n_components": 8,
+    "svm_sfreq": 200,
+    "svm_l_freq": 8.0,
+    "svm_h_freq": 30.0
+  }
+}

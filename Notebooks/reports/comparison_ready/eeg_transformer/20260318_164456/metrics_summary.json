@@ -1,0 +1,24 @@
+{
+  "schema_version": "1.0",
+  "model_name": "eeg_transformer",
+  "run_tag": "20260318_164456",
+  "class_order": [
+    "Rest",
+    "Elbow",
+    "Hand"
+  ],
+  "n_subjects_total": 25,
+  "n_subjects_success": 25,
+  "n_subjects_failed": 0,
+  "aggregate_metrics": {
+    "overall_accuracy": 0.8506666666666667,
+    "macro_f1": 0.8499469459891549
+  },
+  "split_policy": {
+    "split_strategy": "stratified_train_val_test",
+    "val_size": 0.1,
+    "test_size": 0.1,
+    "split_seed": 42,
+    "is_stratified": true
+  }
+}

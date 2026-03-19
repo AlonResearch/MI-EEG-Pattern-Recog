@@ -6,19 +6,44 @@ readme = "README.md"
 requires-python = "~=3.11"
 dependencies = [
     "ipykernel>=7.1.0",
+    "ipywidgets>=8.0.0",
     "matplotlib",
+    "python-dotenv>=1.0.0",
+    "flask>=3.0.0",
     "numpy",
     "pandas",
     "pip>=25.3",
     "scikit-learn",
     "scipy",
-    "torch==2.5.1+cu124",
+    "h5py",
+    "torch>=2.9",
+    "torchvision",
     "markupsafe==2.1.3",
     "optuna>=4.6.0",
     "seaborn>=0.13.2",
+    "nbconvert>=7.17.0",
+    "papermill>=2.0.0",
+    "bitsandbytes>=0.43.0",
+    "transformer-engine[core-cu13,pytorch]>=2.12.0",
+    "wheel>=0.46.3",
 ]
 
+[tool.uv.extra-build-dependencies]
+# transformer-engine-torch (pulled by transformer-engine[pytorch]) needs wheel at build time
+transformer-engine-torch = ["wheel"]
+
+# Só usar variante CUDA 13 (evita instalar cu12 que pede libcublas.so.12)
+[tool.uv]
+override-dependencies = [
+    "transformer-engine-cu12 ; sys_platform == 'never'",
+]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu130" }
+torchvision = { index = "pytorch-cu130" }
+
 [[tool.uv.index]]
-url = "https://download.pytorch.org/whl/cu124"
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
 
 

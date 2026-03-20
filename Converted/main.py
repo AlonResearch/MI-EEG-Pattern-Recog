@@ -9,9 +9,14 @@ from pathlib import Path
 from typing import List
 
 import numpy as np
+import torch
 
-from Converted.env_config import load_config_from_env, update_env_with_tuned_params
-from Converted.eeg_transformer_config import build_config_and_snapshot, build_output_dir
+from Converted.eeg_transformer_config import (
+    build_config_and_snapshot,
+    build_output_dir,
+    load_config_from_env,
+    update_env_with_tuned_params,
+)
 from Converted.eeg_transformer_data import (
     load_all_subjects,
     build_run_subjects_from_loaded,
@@ -21,8 +26,8 @@ from Converted.eeg_transformer_training import (
     run_all_subjects,
     set_seed,
     train_mixed,
+    train_leave_k_subjects_out_cv,
 )
-from Converted.live_viewer import start_viewer_thread
 
 
 def parse_args() -> argparse.Namespace:
@@ -31,8 +36,8 @@ def parse_args() -> argparse.Namespace:
         "--mode",
         type=str,
         default="all",
-        choices=["all", "single", "subset", "tune-only", "resume", "mixed"],
-        help="Execution mode: all subjects, single subject, subset, tuning only, resume, or mixed.",
+        choices=["all", "single", "subset", "tune-only", "resume", "mixed", "mixed_full", "cv"],
+        help="Execution mode: all subjects, single subject, subset, tuning only, resume, mixed, mixed_full, or cv (Leave-K-Subjects-Out).",
     )
     parser.add_argument(
         "--subject-id",
@@ -99,6 +104,11 @@ def main() -> None:
     cfg = load_config_from_env()
 
     # Aplicar subject-range numérico, se fornecido (antes da descoberta dos arquivos)
+    # NOVO: mixed_full assume padrão 1-25 se nada for especificado
+    if args.mode == "mixed_full" and args.subject_range is None and args.subjects is None and args.subject_id is None:
+        args.subject_range = [1, 25]
+        print(f"[{cfg.model_name}] mixed_full mode: defaulting to subjects sub-001 through sub-025.")
+
     if args.subject_range is not None:
         start, end = args.subject_range
         cfg.subject_start = int(start)
@@ -117,11 +127,6 @@ def main() -> None:
     # Prepare output directory and start live viewer server
     output_dir = build_output_dir(cfg)
     output_dir.mkdir(parents=True, exist_ok=True)
-    try:
-        start_viewer_thread(output_dir, port=cfg.viewer_port)
-        print(f"Live viewer running at http://localhost:{cfg.viewer_port}/")
-    except Exception as exc:  # noqa: BLE001
-        print(f"WARNING: could not start live viewer: {exc}")
 
     loaded_data_parts, loaded_label_parts, valid_paths, _ = load_all_subjects(
         cfg,
@@ -133,6 +138,13 @@ def main() -> None:
         loaded_label_parts,
         valid_paths,
     )
+    
+    # === Zero-NumPy Boundary: Convert everything to Torch IMMEDIATELY ===
+    print(f"Moving {len(run_subjects)} subjects to GPU Tensors...")
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    for subj in run_subjects:
+        subj["data"] = torch.from_numpy(subj["data"]).to(device=device, dtype=torch.float32)
+        subj["labels"] = torch.from_numpy(subj["labels"]).to(device=device, dtype=torch.long).squeeze()
 
     if args.mode == "single":
         if not args.subject_id:
@@ -163,36 +175,52 @@ def main() -> None:
             cfg,
             [ref],
             tuned_params_out=True,
+            mode_name="tune-only"
         )
         if tuned_params:
             update_env_with_tuned_params(tuned_params)
             print("Updated .env with tuned hyperparameters.")
         return
 
-    if args.mode == "mixed":
-        X_all, y_all, subj_ids = build_mixed_dataset(
-            cfg,
-            loaded_data_parts,
-            loaded_label_parts,
-            valid_paths,
-        )
-        # Anexar os dados por sujeito ao cfg para validação per-subject durante o treino misto.
-        # run_subjects já está filtrado por --subject-range quando usado.
-        cfg.run_subjects_raw = run_subjects
+    if args.mode == "cv" or getattr(cfg, "cv_enabled", False):
+        print(f"\n[CV] Running Leave-K-Subjects-Out Cross-Validation on {len(run_subjects)} subjects.")
+        train_leave_k_subjects_out_cv(cfg, run_subjects, mode_name="cv")
+    elif args.mode in ["mixed", "mixed_full"]:
+        test_external = None
+        if args.mode == "mixed_full":
+            last_subj_item = run_subjects[-1]
+            last_sid = last_subj_item["subject_id"]
+            print(f"\n[MIXED_FULL] Removendo {last_sid} da lista de treino - Isolamento Total.")
+            
+            # Novo conjunto de treino: todos menos o último
+            train_subjects = run_subjects[:-1]
+            
+            # Dados do teste externo (já como tensores)
+            test_external = (
+                last_subj_item["data"],
+                last_subj_item["labels"],
+                last_sid
+            )
+            
+            subjects_to_train = train_subjects
+        else:
+            # Modo 'mixed' normal: usa todos
+            subjects_to_train = run_subjects
+
         if args.subject_range is not None:
             print(
                 f"Subject range {args.subject_range[0]}-{args.subject_range[1]}: "
                 f"validation and test only on {len(run_subjects)} subject(s) in range."
             )
+        
         print(
-            f"Running mixed mode on {X_all.shape[0]} trials "
-            f"from {len(np.unique(subj_ids))} subjects "
+            f"Running {args.mode} mode with {len(subjects_to_train)} subjects "
             f"with batch_size={cfg.batch_size}"
         )
-        train_mixed(cfg, X_all, y_all, None, debug=args.debug)
+        train_mixed(cfg, subjects_to_train, None, debug=args.debug, test_external=test_external, mode_name=args.mode)
     else:
         print(f"Running mode={args.mode} on {len(run_subjects)} subject(s)")
-        run_all_subjects(cfg, run_subjects, tuned_params_out=True, checkpoint_every=args.checkpoint_every)
+        run_all_subjects(cfg, run_subjects, tuned_params_out=True, checkpoint_every=args.checkpoint_every, mode_name=args.mode)
 
 
 if __name__ == "__main__":

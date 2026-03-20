@@ -90,25 +90,27 @@ def load_all_subjects(
     loaded_label_parts: List[np.ndarray] = []
     expected_shape: Tuple[int, int] | None = None
 
-    for mat_file in valid_paths:
+    total_to_load = len(valid_paths)
+    for i, mat_file in enumerate(valid_paths, 1):
         path_obj = Path(mat_file)
-        print(f"Loading: {path_obj}")
+        if i % 5 == 0 or i == 1 or i == total_to_load:
+            print(f"  Progress: [{i}/{total_to_load}] Loading {path_obj.name}...", end="\r" if i < total_to_load else "\n")
+            
         data_part, label_part = load_single_mat(str(path_obj), cfg.length, cfg.channels)
-
+        
         if data_part.ndim != 3:
-            print(f"  Skipping invalid ndim: {data_part.ndim}")
+            print(f"\n  Skipping {path_obj.name}: invalid ndim {data_part.ndim}")
             continue
 
         current_shape = (data_part.shape[1], data_part.shape[2])
         if expected_shape is None:
             expected_shape = current_shape
         if current_shape != expected_shape:
-            print(f"  Skipping shape mismatch: got {current_shape}, expected {expected_shape}")
+            print(f"\n  Skipping {path_obj.name}: shape mismatch {current_shape}")
             continue
 
         loaded_data_parts.append(data_part)
         loaded_label_parts.append(label_part)
-        print(f"  Loaded shape: data={data_part.shape}, labels={label_part.shape}")
 
     if not loaded_data_parts:
         raise ValueError("No compatible subject files remained after shape checks")

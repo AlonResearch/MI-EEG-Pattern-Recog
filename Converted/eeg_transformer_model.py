@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import math
-from typing import List, Optional
+import random
+from typing import List, Optional, Tuple
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
 from .eeg_transformer_config import NotebookConfig
+from .eeg_transformer_console import print_vram_usage
+from .band_power_features import BandPowerFusionHead
 
 try:
     import transformer_engine.pytorch as te
@@ -16,7 +19,7 @@ except Exception:
     te = None  # type: ignore[assignment]
     TE_AVAILABLE = False
 
-# Usar camadas do Transformer Engine quando disponível (FP8 + menos VRAM)
+
 def _linear(in_features: int, out_features: int, bias: bool = True, device: Optional[torch.device] = None):
     if TE_AVAILABLE and device is not None and device.type == "cuda":
         return te.Linear(in_features, out_features, bias=bias, device=device)
@@ -29,27 +32,39 @@ def _layer_norm(normalized_shape: int, eps: float = 1e-5, device: Optional[torch
     return nn.LayerNorm(normalized_shape, eps=eps)
 
 
-class PositionalEncoding(nn.Module):
-    def __init__(self, d_model: int, max_len: int = 5000, dropout: float = 0.1) -> None:
+class RotaryEmbedding(nn.Module):
+    """Rotary Positional Embedding (RoPE)."""
+    def __init__(self, dim: int, max_len: int = 5000, base: int = 10000):
         super().__init__()
-        self.dropout = nn.Dropout(p=dropout)
+        inv_freq = 1.0 / (base ** (torch.arange(0, dim, 2).float() / dim))
+        self.register_buffer("inv_freq", inv_freq, persistent=False)
         self.max_len = max_len
-        self.position_embeddings = nn.Embedding(max_len, d_model)
+        self.dim = dim
+        self._cache_cos_sin(max_len, torch.device("cpu"))
 
-        self.register_buffer(
-            "positions",
-            torch.arange(max_len).unsqueeze(0),
-            persistent=False,
+    def _cache_cos_sin(self, seq_len: int, device: torch.device):
+        t = torch.arange(seq_len, device=device).type_as(self.inv_freq)
+        freqs = torch.einsum("i,j->ij", t, self.inv_freq)
+        emb = torch.cat((freqs, freqs), dim=-1)
+        self.register_buffer("cos_cached", emb.cos()[None, None, :, :], persistent=False)
+        self.register_buffer("sin_cached", emb.sin()[None, None, :, :], persistent=False)
+
+    def forward(self, x: torch.Tensor, seq_len: int):
+        if seq_len > self.cos_cached.shape[2]:  # type: ignore
+            self._cache_cos_sin(seq_len, x.device)
+        return (
+            self.cos_cached[:, :, :seq_len, :].to(x.dtype),  # type: ignore
+            self.sin_cached[:, :, :seq_len, :].to(x.dtype),  # type: ignore
         )
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        bsz, seq_len, _ = x.size()
-        if seq_len > self.max_len:
-            raise ValueError(f"Sequence length {seq_len} exceeds max_len={self.max_len}")
+def rotate_half(x: torch.Tensor) -> torch.Tensor:
+    x1, x2 = x.chunk(2, dim=-1)
+    return torch.cat((-x2, x1), dim=-1)
 
-        pos_emb = self.position_embeddings(self.positions[:, :seq_len])
-        x = x + pos_emb
-        return self.dropout(x)
+def apply_rotary_pos_emb(q: torch.Tensor, k: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+    q_rope = (q * cos) + (rotate_half(q) * sin)
+    k_rope = (k * cos) + (rotate_half(k) * sin)
+    return q_rope, k_rope
 
 
 class MultiHeadAttentionWithWeights(nn.Module):
@@ -88,17 +103,17 @@ class MultiHeadAttentionWithWeights(nn.Module):
         K = self.W_k(key).view(batch_size, seq_len, self.nhead, self.d_k).transpose(1, 2)
         V = self.W_v(value).view(batch_size, seq_len, self.nhead, self.d_k).transpose(1, 2)
 
-        # Escudo de Precisão: scores de atenção podem facilmente estourar os 448 do FP8 (E4M3).
-        # Forçamos o cálculo em FP32 para segurança numérica máxima e compatibilidade.
-        dtype_attn = torch.float32
-        Q, K, V = Q.to(dtype_attn), K.to(dtype_attn), V.to(dtype_attn)
+        if mask is not None and isinstance(mask, tuple) and len(mask) == 2:
+            cos, sin = mask
+            Q, K = apply_rotary_pos_emb(Q, K, cos, sin)
+            actual_mask = None
+        else:
+            actual_mask = mask
 
         if not need_weights:
             context = F.scaled_dot_product_attention(
-                Q,
-                K,
-                V,
-                attn_mask=mask,
+                Q, K, V,
+                attn_mask=actual_mask,
                 dropout_p=self.dropout_p if self.training else 0.0,
                 is_causal=False,
             )
@@ -115,8 +130,7 @@ class MultiHeadAttentionWithWeights(nn.Module):
             context = torch.matmul(attn_weights, V)
 
         context = context.transpose(1, 2).contiguous().view(batch_size, seq_len, self.d_model)
-        # Cast de volta para o dtype original para satisfazer o check de pesos do TE Linear
-        output = self.W_o(context.to(query.dtype))
+        output = self.W_o(context)
         return output, self.attention_weights
 
 
@@ -127,6 +141,7 @@ class TransformerEncoderLayerWithAttention(nn.Module):
         nhead: int,
         dim_feedforward: int,
         dropout: float = 0.1,
+        drop_path_prob: float = 0.0,
         device: Optional[torch.device] = None,
     ) -> None:
         super().__init__()
@@ -141,33 +156,47 @@ class TransformerEncoderLayerWithAttention(nn.Module):
         self.norm1 = _layer_norm(d_model, device=device)
         self.norm2 = _layer_norm(d_model, device=device)
         self.dropout = nn.Dropout(dropout)
+
+        self.drop_path_prob = drop_path_prob
         self.attention_weights: Optional[torch.Tensor] = None
 
     def forward(self, x: torch.Tensor, mask: Optional[torch.Tensor] = None, need_weights: bool = False) -> torch.Tensor:
         # --- Pre-Norm Architecture ---
-        # 1. Self-Attention Path
         residual = x
         x = self.norm1(x)
         attn_out, attn_weights = self.self_attn(x, x, x, mask, need_weights=need_weights)
         self.attention_weights = attn_weights
-        
-        # Residual em FP32 para evitar overflow de 448 (FP8 range)
-        dtype_orig = x.dtype
-        x = (residual.to(torch.float32) + self.dropout(attn_out).to(torch.float32)).to(dtype_orig)
 
-        # 2. FFN Path
+        x = residual + self.dropout(attn_out)
+
         residual = x
         x = self.norm2(x)
         ffn_out = self.ffn(x)
-        
-        # Residual em FP32
-        x = (residual.to(torch.float32) + ffn_out.to(torch.float32)).to(dtype_orig)
+
+        # NOTE: ffn already contains 2x Dropout layers internally;
+        # the old code applied a THIRD self.dropout() here, causing
+        # effective retention ≈ (1-p)^3. Removed to fix over-suppression.
+        if self.training and random.random() < self.drop_path_prob:
+            ffn_out = torch.zeros_like(ffn_out)
+
+        x = residual + ffn_out
         return x
 
 
-def _fp8_pad_size(size: int) -> int:
-    """Mínimo múltiplo de 16 >= size (exigência do TE para FP8)."""
-    return ((size + 15) // 16) * 16
+class AttentionPool(nn.Module):
+    """Learnable attention pooling — weights each token by importance before aggregation."""
+    def __init__(self, d_model: int):
+        super().__init__()
+        self.attn = nn.Sequential(
+            nn.Linear(d_model, d_model // 4),
+            nn.Tanh(),
+            nn.Linear(d_model // 4, 1),
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        # x: (batch, seq_len, d_model)
+        weights = F.softmax(self.attn(x), dim=1)  # (batch, seq_len, 1)
+        return (x * weights).sum(dim=1)  # (batch, d_model)
 
 
 class EEGTransformerWithAttention(nn.Module):
@@ -176,15 +205,52 @@ class EEGTransformerWithAttention(nn.Module):
         self.d_model = cfg.d_model
         self.num_layers = cfg.num_layers
         self.channels = cfg.channels
-        # TE/FP8 exige última dimensão múltiplo de 16; pad canais 62 -> 64
-        self.input_channels_padded = _fp8_pad_size(cfg.channels)
+        self.hierarchical = cfg.hierarchical
 
-        # Projeção linear: canais (padded) -> d_model
-        # Adicionado LayerNorm na entrada para estabilizar sinais EEG antes do FP8
-        self.input_norm = _layer_norm(self.input_channels_padded, device=device)
-        self.input_proj = _linear(self.input_channels_padded, cfg.d_model, device=device)
+        # === Multi-Scale Convolutional Front-End ===
+        _mid = 128  # intermediate channel width
 
-        self.pos_encoder = PositionalEncoding(cfg.d_model, max_len=5000, dropout=cfg.dropout)
+        # Stage 1: Spatial Filter (learn inter-channel mixing)
+        self.spatial_filter = nn.Sequential(
+            nn.Conv1d(cfg.channels, _mid, kernel_size=1, device=device),
+            nn.BatchNorm1d(_mid, device=device),
+            nn.GELU(),
+            nn.Dropout(cfg.dropout),
+        )
+
+        # Stage 2: Multi-Scale Temporal Patching
+        # Branch A — small kernel (16) for fast rhythms (beta 13-30Hz, gamma)
+        #   output = (800 + 2*4 - 16) / 16 + 1 = 50 tokens
+        self.patch_branch_fast = nn.Sequential(
+            nn.Conv1d(_mid, _mid // 2, kernel_size=16, stride=16, padding=4, device=device),
+            nn.BatchNorm1d(_mid // 2, device=device),
+            nn.GELU(),
+        )
+        # Branch B — large kernel (48) for slow rhythms (mu 8-12Hz, alpha, theta)
+        #   output = (800 + 2*16 - 48) / 16 + 1 = 50 tokens
+        self.patch_branch_slow = nn.Sequential(
+            nn.Conv1d(_mid, _mid // 2, kernel_size=48, stride=16, padding=16, device=device),
+            nn.BatchNorm1d(_mid // 2, device=device),
+            nn.GELU(),
+        )
+        # Merge: concat along channel dim (_mid//2 + _mid//2 = _mid), then mix
+        self.patch_merge = nn.Sequential(
+            nn.Conv1d(_mid, _mid, kernel_size=1, device=device),
+            nn.BatchNorm1d(_mid, device=device),
+            nn.GELU(),
+            nn.Dropout(cfg.dropout),
+        )
+
+        # Stage 3: Project to d_model
+        self.d_model_projection = nn.Sequential(
+            nn.Conv1d(_mid, cfg.d_model, kernel_size=1, device=device),
+            nn.GELU(),
+        )
+
+        self.rope = RotaryEmbedding(cfg.d_model // cfg.nhead, max_len=5000)
+
+        # Progressive drop path (deeper layers → higher drop rate)
+        drop_path_rates = [x.item() for x in torch.linspace(0, 0.2, cfg.num_layers)]
 
         self.encoder_layers = nn.ModuleList(
             [
@@ -193,72 +259,119 @@ class EEGTransformerWithAttention(nn.Module):
                     cfg.nhead,
                     cfg.dim_feedforward,
                     cfg.dropout,
+                    drop_path_prob=drop_path_rates[i],
                     device=device,
                 )
-                for _ in range(cfg.num_layers)
+                for i in range(cfg.num_layers)
             ]
         )
-        
-        # No Pre-Norm, precisamos de uma normalização final após o último bloco
-        # antes do pooling e classificador.
+
         self.final_norm = nn.LayerNorm(cfg.d_model, device=device)
 
-        # Classifier Head: sempre em alta precisão (nn.Linear/nn.LayerNorm) 
-        # para garantir "precissão no loss" e evitar NaNs na camada final.
-        self.classifier = nn.Sequential(
+        # Attention-based pooling + double classifier head (Hierarchical)
+        self.attention_pool = AttentionPool(cfg.d_model)
+
+        # Band-power fusion flag
+        self.use_band_power_fusion = getattr(cfg, "use_band_power_fusion", False)
+        
+        # Deep feature extractor for heads
+        self.classifier_feat = nn.Sequential(
             nn.LayerNorm(cfg.d_model, device=device),
             nn.Linear(cfg.d_model, cfg.d_model // 2, device=device),
             nn.GELU(),
             nn.Dropout(cfg.dropout),
-            nn.Linear(cfg.d_model // 2, cfg.num_classes, device=device),
+            nn.Linear(cfg.d_model // 2, cfg.d_model // 4, device=device),
+            nn.GELU(),
+            nn.Dropout(cfg.dropout),
         )
+        
+        if self.hierarchical:
+            # Head 1: Rest (0) vs Task (1)
+            self.head_binary = nn.Linear(cfg.d_model // 4, 2, device=device)
+            # Head 2: Elbow (0) vs Hand (1)
+            self.head_action = nn.Linear(cfg.d_model // 4, 2, device=device)
+        elif self.use_band_power_fusion:
+            # Replace flat classifier with fusion head that combines
+            # Transformer features + FFT band-power in θ/α/μ/β/γ
+            self.classifier_fusion = BandPowerFusionHead(
+                d_model=cfg.d_model // 4,   # input from classifier_feat
+                n_channels=cfg.channels,
+                num_classes=cfg.num_classes,
+                dropout=cfg.dropout,
+                fs=float(getattr(cfg, "preferred_sampling_rate_hz", 200)),
+            )
+        else:
+            self.classifier_final = nn.Linear(cfg.d_model // 4, cfg.num_classes, device=device)
 
         self.attention_maps: List[torch.Tensor] = []
+        self._raw_input: Optional[torch.Tensor] = None
         self._init_weights()
 
     def _init_weights(self) -> None:
-        """Inicialização standard de Transformers (distribuição normal com std=0.02)."""
+        """Standard Transformer weight initialization."""
         for m in self.modules():
             if isinstance(m, (nn.Linear, nn.Embedding)) or (TE_AVAILABLE and isinstance(m, te.Linear)):
-                # Normal(0, 0.02) é crucial para estabilidade inicial em Transformers
                 if hasattr(m, "weight") and m.weight is not None:
                     nn.init.normal_(m.weight, mean=0.0, std=0.02)
                 if hasattr(m, "bias") and m.bias is not None:
                     nn.init.zeros_(m.bias)
-            elif isinstance(m, nn.LayerNorm) or (TE_AVAILABLE and isinstance(m, te.LayerNorm)):
+            elif isinstance(m, (nn.LayerNorm, nn.BatchNorm1d)) or (TE_AVAILABLE and isinstance(m, te.LayerNorm)):
                 if hasattr(m, "bias") and m.bias is not None:
                     nn.init.zeros_(m.bias)
                 if hasattr(m, "weight") and m.weight is not None:
                     nn.init.ones_(m.weight)
             elif isinstance(m, nn.Conv1d):
-                nn.init.kaiming_normal_(m.weight, mode="fan_out", nonlinearity="relu")
+                nn.init.kaiming_normal_(m.weight, mode="fan_out", nonlinearity="linear")
 
     def forward(self, x: torch.Tensor, return_attention: bool = False):
-        # x: (batch, channels, length) -> (batch, length, channels)
+        # x: (batch, channels, length)
+
+        # Keep raw input for band-power fusion (no extra VRAM — just a ref)
+        raw_input = x if self.use_band_power_fusion else None
+
+        # Stage 1: Spatial Filter
+        x = self.spatial_filter(x)
+
+        # Stage 2: Multi-Scale Temporal Patching
+        x_fast = self.patch_branch_fast(x)   # (B, mid//2, ~50)
+        x_slow = self.patch_branch_slow(x)   # (B, mid//2, ~50)
+        # Align lengths (may differ by ±1 due to padding)
+        min_len = min(x_fast.size(-1), x_slow.size(-1))
+        x = torch.cat([x_fast[..., :min_len], x_slow[..., :min_len]], dim=1)
+        x = self.patch_merge(x)
+
+        # Stage 3: Project to d_model
+        x = self.d_model_projection(x)
+
+        # Permute to Transformer format: (batch, seq_len, d_model)
         x = x.permute(0, 2, 1)
-        # Pad última dim para múltiplo de 16 (exigência FP8 do TE)
-        if x.size(-1) < self.input_channels_padded:
-            x = F.pad(x, (0, self.input_channels_padded - x.size(-1)), value=0.0)
-        
-        # Normalização de entrada para manter dados no range estável do FP8
-        x = self.input_norm(x)
-        # Clamping defensivo: artefatos de EEG podem gerar picos que matam o FP8
-        x = torch.clamp(x, -20.0, 20.0)
-        
-        # Projeção (canais padded) -> d_model
-        x = self.input_proj(x)
-        x = self.pos_encoder(x)
+
+        # RoPE: precompute cos/sin for current sequence (seq_len=50)
+        cos, sin = self.rope(x, x.size(1))
 
         self.attention_maps = []
         for i, layer in enumerate(self.encoder_layers):
-            x = layer(x, need_weights=return_attention)
+            x = layer(x, mask=(cos, sin), need_weights=return_attention)
             if return_attention:
                 self.attention_maps.append(layer.attention_weights)
 
-        # Normalização final (obrigatória para Pre-Norm)
+        # Final norm (required for Pre-Norm architecture)
         x = self.final_norm(x)
-        x = x.mean(dim=1)
-        logits = self.classifier(x)
+
+        # Attention pooling: learns which tokens matter most
+        x = self.attention_pool(x)
+
+        feat = self.classifier_feat(x)
+        
+        if self.hierarchical:
+            logits_binary = self.head_binary(feat)
+            logits_action = self.head_action(feat)
+            logits = (logits_binary, logits_action)
+        elif self.use_band_power_fusion:
+            # Fuse Transformer output with FFT band-power features
+            logits = self.classifier_fusion(feat, raw_input)
+        else:
+            logits = self.classifier_final(feat)
 
         if return_attention:
             return logits, self.attention_maps
@@ -267,16 +380,20 @@ class EEGTransformerWithAttention(nn.Module):
 
 def build_model_from_config(cfg: NotebookConfig, device: torch.device) -> EEGTransformerWithAttention:
     model = EEGTransformerWithAttention(cfg, device=device).to(device)
+    param_size = sum(p.numel() * p.element_size() for p in model.parameters())
+    print_vram_usage("Model Parameters", param_size)
+    
     total_params = sum(p.numel() for p in model.parameters())
     trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
-    te_used = TE_AVAILABLE and device.type == "cuda"
+
+    C_RST = "\033[0m"; C_CYN = "\033[96m"; C_YLW = "\033[93m"; C_GRN = "\033[92m"; C_MAG = "\033[95m"
+
     print(
-        f"Model initialized (optimized): d_model={cfg.d_model}, nhead={cfg.nhead}, "
-        f"layers={cfg.num_layers}, dim_ff={cfg.dim_feedforward}, "
-        f"params_total={total_params:,}, params_trainable={trainable_params:,}"
+        f"Model initialized ({C_GRN}optimized{C_RST}): "
+        f"{C_CYN}d_model={cfg.d_model}{C_RST}, {C_YLW}nhead={cfg.nhead}{C_RST}, "
+        f"{C_MAG}layers={cfg.num_layers}{C_RST}, {C_CYN}dim_ff={cfg.dim_feedforward}{C_RST}, "
+        f"params_total={C_YLW}{total_params:,}{C_RST}, params_trainable={C_GRN}{trainable_params:,}{C_RST}"
     )
-    if te_used:
-        print("Transformer Engine layers (te.Linear / te.LayerNorm) enabled for FP8 and lower VRAM.")
     return model
 
 
@@ -284,4 +401,3 @@ __all__ = [
     "EEGTransformerWithAttention",
     "build_model_from_config",
 ]
-

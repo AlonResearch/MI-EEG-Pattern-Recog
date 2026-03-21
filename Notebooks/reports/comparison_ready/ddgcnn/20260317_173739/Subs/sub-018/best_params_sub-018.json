@@ -1,0 +1,12 @@
+{
+  "model_name": "ddgcnn",
+  "run_tag": "20260317_173739",
+  "tuning_subject_id": "sub-018",
+  "param_source": "tuned_from_sub-018",
+  "params": {
+    "learning_rate": 0.0005316808224675187,
+    "dropout": 0.153519291922181,
+    "weight_decay": 1.5284946315262074e-05,
+    "label_smoothing": 0.06746333949649805
+  }
+}

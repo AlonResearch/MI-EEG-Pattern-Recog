@@ -4,6 +4,15 @@ Reproducible motor-imagery EEG classification on the MI3 dataset with notebook a
 
 This repository contains multiple model families (CNN, LSTM-CNN, graph neural network, transformer, and CSP+SVM) evaluated under a shared comparison contract for per-subject runs.
 
+## Shortcuts Index
+
+1. [Quick Setup](#quick-setup-run-once)
+2. [Models and Entry Points](#models-and-entry-points)
+3. [Data Download](#preprocessed-200hz-derivatives-download)
+4. [How to Run Experiments](#how-to-run-experiments)
+5. [Results (Best Full Runs)](#results-best-full-runs)
+6. [Cross-subject comparison charts](#cross-subject-comparison-charts)
+
 ## Quick Setup (Run Once)
 
 Before running any experiment command, sync the environment from the repository root:
@@ -24,7 +33,6 @@ uv sync
 Notes:
 - Edit each notebook config cell before executing long runs.
 - For Transformer runs, edit `Notebooks/FinalTransformer/.env` before execution.
-- Most comparison artifacts are written under `Notebooks/reports/comparison_ready/...` (notebook pipelines).
 
 ## Project Scope
 
@@ -120,8 +128,7 @@ This repository benchmarks several model families, from interpretable classical 
 | CSP + SVM | `Notebooks/MI3_SVM.ipynb` | `Notebooks/reports/comparison_ready/svm/{run_tag}/` |
 
 Notes:
-- Notebook run artifacts are organized under `Notebooks/reports/comparison_ready/`.
-- Transformer run artifacts are organized under `Notebooks/reports/comparison_ready/`.
+- Comparison artifacts are organized under `Notebooks/reports/comparison_ready/`.
 - Transformer runs use `NotebookConfig` defaults from `Notebooks/FinalTransformer/eeg_transformer_config.py` plus overrides from `.env` and CLI args.
 
 ## Data
@@ -218,12 +225,11 @@ uv run python -c "import torch; print(torch.__version__); print('cuda:', torch.c
 
 ## Reproducibility Contract
 
-The upgraded training pipelines are designed around these rules:
+The pipelines used here are designed around these rules:
 
-- Per-subject execution in batch mode (no pooled-subject training mode)
-- Deterministic split settings across models
-- Explicit class order: `(Rest, Elbow, Hand)`
-- One-time tuning on `tuning_subject_id` and reuse of tuned params for the rest of subjects in the same run
+- Per-subject execution in batch mode
+- Deterministic split settings across models (0.8/0.1/0.1 train/validation/test split)
+- One-time tuning on `tuning_subject_id` and reuse of tuned params for the rest of subjects
 - Standardized run artifacts for cross-model comparison
 
 ## Expected Run Artifacts
@@ -241,3 +247,118 @@ Most comparison-ready runs export a subset of:
 - `run.log`
 - `best_params_sub-XXX.json` (when tuning is enabled)
 - model checkpoint (`*_best.pth`) for PyTorch models
+
+## Results (Best Full Runs)
+
+Selection rule used for this summary:
+
+- Only full runs were considered (`n_subjects_total = 25` and `n_subjects_success = 25`).
+- Per model family, the run with highest `overall_accuracy` was selected.
+- For SVM, both kernels are reported from full run `20260317_202816` using `acc_rbf_test` and `acc_linear_test`.
+
+### Best full run per model
+
+| Rank | Model | Run tag | Overall accuracy | Macro F1 |
+| --- | --- | --- | --- | --- |
+| 1 | EEG Transformer | `20260318_164456` | 85.07% | 84.99% |
+| 2 | DDGCNN | `20260319_224819` | 65.56% | 65.55% |
+| 3 | SVM (Linear kernel) | `20260317_202816` | 58.93% | 55.96% |
+| 4 | CNN-LSTM | `20260318_164251` | 57.91% | 57.09% |
+| 5 | LENet CNN | `20260319_215417` | 54.76% | 54.24% |
+| 6 | SVM (RBF kernel) | `20260317_202816` | 50.36% | 50.15% |
+
+<details>
+   <summary><strong>Average statistics by model</strong></summary>
+
+#### EEG Transformer (`20260318_164456`)
+
+<table>
+   <tr>
+      <td align="center" width="50%"><strong>Average learning curve</strong></td>
+      <td align="center" width="50%"><strong>Average confusion matrix</strong></td>
+   </tr>
+   <tr>
+      <td><img src="Notebooks/reports/comparison_ready/eeg_transformer/20260318_164456/fig_training_curves_Epoch_60.png" alt="EEG Transformer average learning curve" width="100%" /></td>
+      <td><img src="Notebooks/reports/comparison_ready/eeg_transformer/20260318_164456/fig_confusion_matrix_subject_average.png" alt="EEG Transformer average confusion matrix" width="100%" /></td>
+   </tr>
+</table>
+
+#### DDGCNN (`20260319_224819`)
+
+<table>
+   <tr>
+      <td align="center" width="50%"><strong>Average learning curve</strong></td>
+      <td align="center" width="50%"><strong>Average confusion matrix</strong></td>
+   </tr>
+   <tr>
+      <td><img src="Notebooks/reports/comparison_ready/ddgcnn/20260319_224819/fig_training_curves.png" alt="DDGCNN average learning curve" width="100%" /></td>
+      <td><img src="Notebooks/reports/comparison_ready/ddgcnn/20260319_224819/fig_confusion_matrix.png" alt="DDGCNN average confusion matrix" width="100%" /></td>
+   </tr>
+</table>
+
+#### SVM (`20260317_202816`)
+
+<table>
+   <tr>
+      <td align="center" width="50%"><strong>Confusion matrix (Linear)</strong></td>
+      <td align="center" width="50%"><strong>Confusion matrix (RBF)</strong></td>
+   </tr>
+   <tr>
+      <td><img src="Notebooks/reports/comparison_ready/svm/20260317_202816/fig_confusion_matrix_linear.png" alt="SVM linear confusion matrix" width="100%" /></td>
+      <td><img src="Notebooks/reports/comparison_ready/svm/20260317_202816/fig_confusion_matrix_rbf.png" alt="SVM RBF confusion matrix" width="100%" /></td>
+   </tr>
+</table>
+
+#### CNN-LSTM (`20260318_164251_full25_no_optuna_pub`)
+
+<table>
+   <tr>
+      <td align="center" width="50%"><strong>Learning curves (all subjects overlaid)</strong></td>
+      <td align="center" width="50%"><strong>Average confusion matrix</strong></td>
+   </tr>
+   <tr>
+      <td><img src="Notebooks/reports/comparison_ready/CNN-LSTM/20260318_164251_full25_no_optuna_pub/fig_training_curves.png" alt="CNN-LSTM learning curves with all subjects overlaid" width="100%" /></td>
+      <td><img src="Notebooks/reports/comparison_ready/CNN-LSTM/20260318_164251_full25_no_optuna_pub/fig_confusion_matrix.png" alt="CNN-LSTM average confusion matrix" width="100%" /></td>
+   </tr>
+</table>
+
+#### LENet CNN (`20260319_215417`)
+
+<table>
+   <tr>
+      <td align="center" width="50%"><strong>Average learning curve</strong></td>
+      <td align="center" width="50%"><strong>Average confusion matrix</strong></td>
+   </tr>
+   <tr>
+      <td><img src="Notebooks/reports/comparison_ready/LENet/20260319_215417/fig_training_curves.png" alt="LENet average learning curve" width="100%" /></td>
+      <td><img src="Notebooks/reports/comparison_ready/LENet/20260319_215417/fig_confusion_matrix.png" alt="LENet average confusion matrix" width="100%" /></td>
+   </tr>
+</table>
+
+</details>
+
+### Cross-subject comparison charts
+
+<table>
+   <tr>
+      <td align="center" width="50%"><strong>EEG Transformer (best full run)</strong></td>
+      <td align="center" width="50%"><strong>DDGCNN (best full run)</strong></td>
+   </tr>
+   <tr>
+      <td><img src="Notebooks/reports/comparison_ready/eeg_transformer/20260318_164456/summary_accuracy_all_subjects_ranked.png" alt="EEG Transformer subject accuracy ranked" width="100%" /></td>
+      <td><img src="Notebooks/reports/comparison_ready/ddgcnn/20260319_224819/fig_subject_accuracy_ranked_ddgcnn_20260319_224819.png" alt="DDGCNN subject accuracy ranked" width="100%" /></td>
+   </tr>
+   <tr>
+      <td align="center" width="50%"><strong>CNN-LSTM (best full run)</strong></td>
+      <td align="center" width="50%"><strong>SVM kernel accuracy comparison</strong></td>
+   </tr>
+   <tr>
+      <td><img src="Notebooks/reports/comparison_ready/CNN-LSTM/20260318_164251_full25_no_optuna_pub/fig_subject_accuracy_ranked.png" alt="CNN-LSTM subject accuracy ranked" width="100%" /></td>
+      <td><img src="Notebooks/reports/comparison_ready/svm/20260317_202816/AllSubjectsAccuracyComparison%20copy.png" alt="SVM subject accuracy comparison by kernel" width="100%" /></td>
+   </tr>
+</table>
+
+Relevant notes:
+
+- All rows above are from full 25-subject runs under the same split lock (`val_size=0.1`, `test_size=0.1`, `split_seed=42`).
+

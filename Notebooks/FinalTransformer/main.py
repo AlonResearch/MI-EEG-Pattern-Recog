@@ -5,28 +5,35 @@ import os
 os.environ.setdefault("NVTE_DISABLE_NVRTC", "1")
 
 import argparse
+import sys
 from pathlib import Path
 from typing import List
 
 import numpy as np
 
-from Converted.env_config import load_config_from_env, update_env_with_tuned_params
-from Converted.eeg_transformer_config import build_config_and_snapshot, build_output_dir
-from Converted.eeg_transformer_data import (
+if __package__ in (None, ""):
+    # Allow running this file directly while keeping package-style imports below.
+    repo_root = Path(__file__).resolve().parents[2]
+    if str(repo_root) not in sys.path:
+        sys.path.insert(0, str(repo_root))
+
+from Notebooks.FinalTransformer.env_config import load_config_from_env, update_env_with_tuned_params
+from Notebooks.FinalTransformer.eeg_transformer_config import build_config_and_snapshot, build_output_dir
+from Notebooks.FinalTransformer.eeg_transformer_data import (
     load_all_subjects,
     build_run_subjects_from_loaded,
     build_mixed_dataset,
 )
-from Converted.eeg_transformer_training import (
+from Notebooks.FinalTransformer.eeg_transformer_training import (
     run_all_subjects,
     set_seed,
     train_mixed,
 )
-from Converted.live_viewer import start_viewer_thread
+from Notebooks.FinalTransformer.live_viewer import start_viewer_thread
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="EEG Transformer runner (Converted/main.py)")
+    parser = argparse.ArgumentParser(description="EEG Transformer runner (FinalTransformer/main.py)")
     parser.add_argument(
         "--mode",
         type=str,

@@ -160,6 +160,7 @@ Key related references for this same-limb MI setting:
 - FBCSP baseline for MI BCI: https://doi.org/10.1109/IJCNN.2008.4634130
 - Same-limb MI classification (hand/elbow/rest): https://doi.org/10.1371/journal.pone.0121896
 - Time-domain same-limb MI features: https://doi.org/10.1371/journal.pone.0174161
+- The LENet CNN original architecture: Xiaojian Liao, Guang Li, You Wang, Lining Sun, Hongmiao Zhang, "Constructing lightweight and efficient spiking neural networks for EEG-based motor imagery classification," Biomedical Signal Processing and Control, vol. 100, part B, 2025, Art. no. 107000, ISSN 1746-8094. https://doi.org/10.1016/j.bspc.2024.107000
 - EEGNet: https://doi.org/10.1088/1741-2552/aace8c
 - DeepConvNet EEG decoding: https://doi.org/10.1002/hbm.23730
 - CNN-LSTM MI decoding: https://doi.org/10.1016/j.bspc.2021.103342

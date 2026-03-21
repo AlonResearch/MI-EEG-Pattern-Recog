@@ -1,22 +1,23 @@
 # MI-EEG Pattern Recognition
 
-Reproducible motor-imagery EEG classification on the MI3 dataset with notebook-based training pipelines.
+Reproducible motor-imagery EEG classification on the MI3 dataset with notebook and script-based training pipelines.
 
 This repository contains multiple model families (CNN, LSTM-CNN, graph neural network, transformer, and CSP+SVM) evaluated under a shared comparison contract for per-subject runs.
 
 ## Quick Start
 
-| Goal | Notebook | Command |
+| Goal | Entry point | Command |
 | --- | --- | --- |
 | Run SVM baseline | `Notebooks/MI3_SVM.ipynb` | `uv run jupyter nbconvert --to notebook --execute --inplace Notebooks/MI3_SVM.ipynb` |
 | Run LENet CNN | `Notebooks/MI3_CNN.ipynb` | `uv run jupyter nbconvert --to notebook --execute --inplace Notebooks/MI3_CNN.ipynb` |
 | Run LSTM-CNN | `Notebooks/MI3_LSTM_CNN.ipynb` | `uv run jupyter nbconvert --to notebook --execute --inplace Notebooks/MI3_LSTM_CNN.ipynb` |
 | Run DDGCNN | `Notebooks/MI3_Graph.ipynb` | `uv run jupyter nbconvert --to notebook --execute --inplace Notebooks/MI3_Graph.ipynb` |
-| Run EEG Transformer | `Notebooks/EEG_Transformer.ipynb` | `uv run jupyter nbconvert --to notebook --execute --inplace Notebooks/EEG_Transformer.ipynb` |
+| Run EEG Transformer | `Notebooks/FinalTransformer/main.py` | `uv run python Notebooks/FinalTransformer/main.py --mode all` |
 
 Notes:
 - Edit each notebook config cell before executing long runs.
-- Executing notebooks from the repository root writes run artifacts under `Notebooks/reports/comparison_ready/...`.
+- For Transformer runs, edit `Notebooks/FinalTransformer/.env` before execution.
+- Most comparison artifacts are written under `Notebooks/reports/comparison_ready/...` (notebook pipelines).
 
 ## Project Scope
 
@@ -65,21 +66,19 @@ Practical challenge:
 │       ├── code/                 # MATLAB preprocessing scripts and channel dictionaries
 │       ├── derivatives/          # Preprocessed .mat files (sub-001 ... sub-025)
 │       └── README.md             # Dataset and preprocessing notes
-├── Docs/
-├── ModelWeights/                 # Saved model checkpoints
 ├── Notebooks/
 │   ├── MI3_CNN.ipynb
 │   ├── MI3_LSTM_CNN.ipynb
 │   ├── MI3_Graph.ipynb
-│   ├── EEG_Transformer.ipynb
 │   ├── MI3_SVM.ipynb
+│   ├── FinalTransformer/         # Scripted EEG Transformer pipeline
 │   └── reports/
 │       └── comparison_ready/     # Standardized run artifacts for model comparison
 ├── pyproject.toml
 └── uv.lock
 ```
 
-## Models and Entry Notebooks
+## Models and Entry Points
 
 ### Model Strategy and Rationale
 
@@ -99,23 +98,24 @@ This repository benchmarks several model families, from interpretable classical 
 
 4. Transformer/attention models
 - Purpose: model long-range dependencies and prioritize informative channels/time segments.
-- Notebook: `Notebooks/EEG_Transformer.ipynb`
+- Entry point: `Notebooks/FinalTransformer/main.py`
 
 5. Graph models (dynamic channel-connectivity learning)
 - Purpose: represent EEG electrodes as a graph and learn connectivity signatures for same-limb discrimination.
 - Notebook: `Notebooks/MI3_Graph.ipynb`
 
-| Model family | Notebook | Typical output directory |
+| Model family | Entry point | Typical output directory |
 | --- | --- | --- |
 | LENet CNN | `Notebooks/MI3_CNN.ipynb` | `Notebooks/reports/comparison_ready/LENet/{run_tag}/` |
 | LSTM-CNN | `Notebooks/MI3_LSTM_CNN.ipynb` | `Notebooks/reports/comparison_ready/lstm_cnn/{run_tag}/` |
 | DDGCNN (graph) | `Notebooks/MI3_Graph.ipynb` | `Notebooks/reports/comparison_ready/ddgcnn/{run_tag}/` |
-| EEG Transformer | `Notebooks/EEG_Transformer.ipynb` | `Notebooks/reports/comparison_ready/eeg_transformer/{run_tag}/` |
+| EEG Transformer | `Notebooks/FinalTransformer/main.py` | `Notebooks/reports/comparison_ready/eeg_transformer/{run_tag}/` |
 | CSP + SVM | `Notebooks/MI3_SVM.ipynb` | `Notebooks/reports/comparison_ready/svm/{run_tag}/` |
 
 Notes:
-- Current run artifacts are organized under `Notebooks/reports/comparison_ready/`.
-- Check each notebook config cell (`NotebookConfig`) before launching long runs.
+- Notebook run artifacts are organized under `Notebooks/reports/comparison_ready/`.
+- Transformer run artifacts are organized under `Notebooks/reports/comparison_ready/`.
+- Transformer runs use `NotebookConfig` defaults from `Notebooks/FinalTransformer/eeg_transformer_config.py` plus overrides from `.env` and CLI args.
 
 ## Data
 
@@ -193,21 +193,25 @@ uv run python -c "import torch; print(torch.__version__); print('cuda:', torch.c
 
 ## How to Run Experiments
 
-1. Open a notebook from `Notebooks/`.
-2. In the config cell, set at minimum:
+1. Choose a pipeline:
+   - Notebook pipelines: open one notebook in `Notebooks/`.
+   - EEG Transformer pipeline: configure `Notebooks/FinalTransformer/.env` and run `Notebooks/FinalTransformer/main.py`.
+2. Set at minimum:
    - subject range (`subject_start`, `subject_end`)
    - run length (`epochs` or model-specific equivalent)
    - tuning flags (`enable_tuning`, `n_trials`, `tuning_subject_id`)
 3. Keep split-lock defaults unchanged:
    - `split_strategy = stratified_train_val_test`
    - `val_size = 0.1`, `test_size = 0.1`, `split_seed = 42`
-4. Run all cells from top to bottom in a fresh kernel.
-5. Collect outputs from the run directory printed by the notebook.
-6. Compare runs in `Notebooks/reports/comparison_ready/`.
+4. Run either:
+   - all notebook cells top-to-bottom in a fresh kernel, or
+   - `uv run python Notebooks/FinalTransformer/main.py --mode all`
+5. Collect outputs from the run directory printed by the notebook/script.
+6. Compare runs in the relevant comparison directory.
 
 ## Reproducibility Contract
 
-The upgraded notebooks are designed around these rules:
+The upgraded training pipelines are designed around these rules:
 
 - Per-subject execution in batch mode (no pooled-subject training mode)
 - Deterministic split settings across models
@@ -231,15 +235,19 @@ Most comparison-ready runs export a subset of:
 - `best_params_sub-XXX.json` (when tuning is enabled)
 - model checkpoint (`*_best.pth`) for PyTorch models
 
+Transformer pipeline may additionally create:
+
+- `config_snapshot.json`
+- `config_hash`-identified run metadata
+- periodic checkpoints under `output/models/eeg_transformer/{YYYYMMDD}/`
+
 ## Using Saved Weights
 
-Pretrained checkpoints are available in `ModelWeights/`.
+If you have saved checkpoints from prior runs, load them in the matching model pipeline with the exact same architecture/config used during training.
 
-Current files include:
-- `MI3_DDGCNN_k3_f128_b3_20260118_200434.pth`
-- `MI3-LSTM-CNN.pth`
+For Transformer runs, checkpoints are stored under:
 
-To reuse a checkpoint, load it in the corresponding notebook/model code path with the exact same architecture definition used during training.
+- `output/models/eeg_transformer/{YYYYMMDD}/`
 
 ## Common Pitfalls
 
@@ -247,6 +255,7 @@ To reuse a checkpoint, load it in the corresponding notebook/model code path wit
 - Running from different working directories can change where report folders are created.
 - Changing label order or split settings breaks comparability across models.
 - Tuning subject must exist in selected subject files for the active run.
+- Forgetting to update `Notebooks/FinalTransformer/.env` can cause Transformer runs to use unintended defaults.
 
 ## Citation
 

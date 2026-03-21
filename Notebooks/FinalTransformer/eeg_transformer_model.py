@@ -9,24 +9,13 @@ import torch.nn.functional as F
 
 from .eeg_transformer_config import NotebookConfig
 
-try:
-    import transformer_engine.pytorch as te
-    TE_AVAILABLE = True
-except Exception:
-    te = None  # type: ignore[assignment]
-    TE_AVAILABLE = False
 
-# Usar camadas do Transformer Engine quando disponível (FP8 + menos VRAM)
 def _linear(in_features: int, out_features: int, bias: bool = True, device: Optional[torch.device] = None):
-    if TE_AVAILABLE and device is not None and device.type == "cuda":
-        return te.Linear(in_features, out_features, bias=bias, device=device)
-    return nn.Linear(in_features, out_features, bias=bias)
+    return nn.Linear(in_features, out_features, bias=bias, device=device)
 
 
 def _layer_norm(normalized_shape: int, eps: float = 1e-5, device: Optional[torch.device] = None):
-    if TE_AVAILABLE and device is not None and device.type == "cuda":
-        return te.LayerNorm(normalized_shape, eps=eps, device=device)
-    return nn.LayerNorm(normalized_shape, eps=eps)
+    return nn.LayerNorm(normalized_shape, eps=eps, device=device)
 
 
 class PositionalEncoding(nn.Module):
@@ -88,8 +77,7 @@ class MultiHeadAttentionWithWeights(nn.Module):
         K = self.W_k(key).view(batch_size, seq_len, self.nhead, self.d_k).transpose(1, 2)
         V = self.W_v(value).view(batch_size, seq_len, self.nhead, self.d_k).transpose(1, 2)
 
-        # Escudo de Precisão: scores de atenção podem facilmente estourar os 448 do FP8 (E4M3).
-        # Forçamos o cálculo em FP32 para segurança numérica máxima e compatibilidade.
+        # Force attention math to FP32 for numerical stability.
         dtype_attn = torch.float32
         Q, K, V = Q.to(dtype_attn), K.to(dtype_attn), V.to(dtype_attn)
 
@@ -115,7 +103,7 @@ class MultiHeadAttentionWithWeights(nn.Module):
             context = torch.matmul(attn_weights, V)
 
         context = context.transpose(1, 2).contiguous().view(batch_size, seq_len, self.d_model)
-        # Cast de volta para o dtype original para satisfazer o check de pesos do TE Linear
+        # Cast back to original dtype after stable FP32 attention math.
         output = self.W_o(context.to(query.dtype))
         return output, self.attention_weights
 
@@ -151,7 +139,7 @@ class TransformerEncoderLayerWithAttention(nn.Module):
         attn_out, attn_weights = self.self_attn(x, x, x, mask, need_weights=need_weights)
         self.attention_weights = attn_weights
         
-        # Residual em FP32 para evitar overflow de 448 (FP8 range)
+        # Residual in FP32 for numerical stability.
         dtype_orig = x.dtype
         x = (residual.to(torch.float32) + self.dropout(attn_out).to(torch.float32)).to(dtype_orig)
 
@@ -160,14 +148,9 @@ class TransformerEncoderLayerWithAttention(nn.Module):
         x = self.norm2(x)
         ffn_out = self.ffn(x)
         
-        # Residual em FP32
+        # Residual in FP32 for numerical stability.
         x = (residual.to(torch.float32) + ffn_out.to(torch.float32)).to(dtype_orig)
         return x
-
-
-def _fp8_pad_size(size: int) -> int:
-    """Mínimo múltiplo de 16 >= size (exigência do TE para FP8)."""
-    return ((size + 15) // 16) * 16
 
 
 class EEGTransformerWithAttention(nn.Module):
@@ -176,11 +159,9 @@ class EEGTransformerWithAttention(nn.Module):
         self.d_model = cfg.d_model
         self.num_layers = cfg.num_layers
         self.channels = cfg.channels
-        # TE/FP8 exige última dimensão múltiplo de 16; pad canais 62 -> 64
-        self.input_channels_padded = _fp8_pad_size(cfg.channels)
+        self.input_channels_padded = cfg.channels
 
-        # Projeção linear: canais (padded) -> d_model
-        # Adicionado LayerNorm na entrada para estabilizar sinais EEG antes do FP8
+        # Projeção linear: canais -> d_model
         self.input_norm = _layer_norm(self.input_channels_padded, device=device)
         self.input_proj = _linear(self.input_channels_padded, cfg.d_model, device=device)
 
@@ -219,13 +200,13 @@ class EEGTransformerWithAttention(nn.Module):
     def _init_weights(self) -> None:
         """Inicialização standard de Transformers (distribuição normal com std=0.02)."""
         for m in self.modules():
-            if isinstance(m, (nn.Linear, nn.Embedding)) or (TE_AVAILABLE and isinstance(m, te.Linear)):
+            if isinstance(m, (nn.Linear, nn.Embedding)):
                 # Normal(0, 0.02) é crucial para estabilidade inicial em Transformers
                 if hasattr(m, "weight") and m.weight is not None:
                     nn.init.normal_(m.weight, mean=0.0, std=0.02)
                 if hasattr(m, "bias") and m.bias is not None:
                     nn.init.zeros_(m.bias)
-            elif isinstance(m, nn.LayerNorm) or (TE_AVAILABLE and isinstance(m, te.LayerNorm)):
+            elif isinstance(m, nn.LayerNorm):
                 if hasattr(m, "bias") and m.bias is not None:
                     nn.init.zeros_(m.bias)
                 if hasattr(m, "weight") and m.weight is not None:
@@ -236,16 +217,11 @@ class EEGTransformerWithAttention(nn.Module):
     def forward(self, x: torch.Tensor, return_attention: bool = False):
         # x: (batch, channels, length) -> (batch, length, channels)
         x = x.permute(0, 2, 1)
-        # Pad última dim para múltiplo de 16 (exigência FP8 do TE)
-        if x.size(-1) < self.input_channels_padded:
-            x = F.pad(x, (0, self.input_channels_padded - x.size(-1)), value=0.0)
-        
-        # Normalização de entrada para manter dados no range estável do FP8
+
+        # Normalize input channels before linear projection.
         x = self.input_norm(x)
-        # Clamping defensivo: artefatos de EEG podem gerar picos que matam o FP8
-        x = torch.clamp(x, -20.0, 20.0)
-        
-        # Projeção (canais padded) -> d_model
+
+        # Projeção (canais) -> d_model
         x = self.input_proj(x)
         x = self.pos_encoder(x)
 
@@ -269,14 +245,11 @@ def build_model_from_config(cfg: NotebookConfig, device: torch.device) -> EEGTra
     model = EEGTransformerWithAttention(cfg, device=device).to(device)
     total_params = sum(p.numel() for p in model.parameters())
     trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
-    te_used = TE_AVAILABLE and device.type == "cuda"
     print(
         f"Model initialized (optimized): d_model={cfg.d_model}, nhead={cfg.nhead}, "
         f"layers={cfg.num_layers}, dim_ff={cfg.dim_feedforward}, "
         f"params_total={total_params:,}, params_trainable={trainable_params:,}"
     )
-    if te_used:
-        print("Transformer Engine layers (te.Linear / te.LayerNorm) enabled for FP8 and lower VRAM.")
     return model
 
 

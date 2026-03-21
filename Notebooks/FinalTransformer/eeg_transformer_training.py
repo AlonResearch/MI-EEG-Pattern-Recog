@@ -4,7 +4,6 @@ import json
 import time
 from pathlib import Path
 from typing import Dict, List, Tuple
-import contextlib
 
 import numpy as np
 import torch
@@ -34,50 +33,12 @@ CLR_CYN = "\033[96m"
 CLR_MAG = "\033[95m"
 
 try:
-    import transformer_engine.pytorch as te
-    from transformer_engine.pytorch.optimizers import FusedAdam as TEFusedAdam
-    from transformer_engine.common.recipe import Format, DelayedScaling
-    TE_AVAILABLE = True
-except Exception as e:
-    import sys
-    # Se falhar o import específico, tentamos o genérico pra não quebrar tudo
-    try:
-        import transformer_engine.pytorch as te
-        TEFusedAdam = None
-        from transformer_engine.common.recipe import Format, DelayedScaling
-        TE_AVAILABLE = True
-    except Exception:
-        import traceback
-        print("[FP8] Transformer Engine import failed (FP8 disabled):", file=sys.stderr)
-        # traceback.print_exc(file=sys.stderr)
-        te = None
-        TEFusedAdam = None
-        Format = DelayedScaling = None  # type: ignore[assignment]
-        TE_AVAILABLE = False
-
-try:
     import optuna
 
     OPTUNA_AVAILABLE = True
 except Exception:  # noqa: BLE001
     optuna = None
     OPTUNA_AVAILABLE = False
-
-
-def build_fp8_recipe(cfg: NotebookConfig) -> DelayedScaling:
-    fmt = cfg.fp8_format.upper()
-    if fmt == "E4M3":
-        fp8_format = Format.E4M3
-    elif fmt == "E5M2":
-        fp8_format = Format.E5M2
-    else:
-        fp8_format = Format.HYBRID
-    return DelayedScaling(
-        fp8_format=fp8_format,
-        amax_history_len=cfg.fp8_amax_history_len,
-        amax_compute_algo="max",
-        margin=2.0,  # 2.0 é o padrão seguro para evitar underflows e overflows simultâneos
-    )
 
 
 def set_seed(seed: int = 42) -> None:
@@ -109,7 +70,6 @@ def run_epoch(
     device,
     clip_norm: float,
     train: bool = True,
-    use_fp8: bool = False,
     use_amp: bool = False,
     debug: bool = False,
     global_step: int = 0,
@@ -120,9 +80,6 @@ def run_epoch(
     all_labels_tensors: List[torch.Tensor] = []
     all_preds_tensors: List[torch.Tensor] = []
 
-    # FP8 ativo apenas no treino para evitar restrições de dimensão na validação
-    fp8_enabled = train and use_fp8 and TE_AVAILABLE and device.type == "cuda"
-    fp8_recipe = build_fp8_recipe(cfg) if fp8_enabled else None
     amp_enabled = use_amp and device.type == "cuda" and train
 
     total_steps = len(loader)
@@ -145,39 +102,23 @@ def run_epoch(
 
             if train:
                 optimizer.zero_grad()
-                # Warmup Linear: ajuda estabilidade FP8 e gradientes iniciais
+                # Warmup linear for early-step stability.
                 current_total_step = global_step + step
                 if warmup_steps > 0 and current_total_step < warmup_steps:
                     lr_scale = min(1.0, float(current_total_step + 1) / float(warmup_steps))
                     for pg in optimizer.param_groups:
                         pg["lr"] = lr_scale * float(cfg.learning_rate)
 
-            if fp8_enabled:
-                with te.fp8_autocast(enabled=True, fp8_recipe=fp8_recipe):
-                    if amp_enabled:
-                        with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
-                            logits = model(x)
-                    else:
-                        logits = model(x)
-                
-                # Cálculo da Loss fora do autocast FP8 para precisão total ("precissão no loss")
-                loss = criterion(logits.float(), y)
-
-                if train:
-                    # Backward deve estar dentro do autocast FP8 para usar amax/scaling do TE
-                    with te.fp8_autocast(enabled=True, fp8_recipe=fp8_recipe):
-                        loss.backward()
-            else:
-                if amp_enabled:
-                    with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
-                        logits = model(x)
-                        loss = criterion(logits, y)
-                else:
+            if amp_enabled:
+                with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
                     logits = model(x)
                     loss = criterion(logits, y)
+            else:
+                logits = model(x)
+                loss = criterion(logits, y)
 
-                if train:
-                    loss.backward()
+            if train:
+                loss.backward()
 
             if train:
                 # Safety Guard: Check for NaNs before optimizer step
@@ -327,8 +268,7 @@ def prepare_split_and_loaders(
     num_workers_eval = getattr(cfg, "num_workers", 0)
     pin_memory_eval = torch.cuda.is_available() and getattr(cfg, "pin_memory", True)
 
-    # Na validação desativamos drop_last para não dar erro com sujeitos pequenos
-    # Como desativamos o FP8 no run_epoch para eval, não há restrição de múltiplo de 8
+    # Na validação desativamos drop_last para não dar erro com sujeitos pequenos.
     drop_last_eval = False 
 
     val_loader_local = DataLoader(
@@ -371,28 +311,13 @@ def build_training_objects(cfg: NotebookConfig, class_weights_t, params, device)
         label_smoothing=cfg.label_smoothing,
     )
 
-    # Optimizer: usa TEFusedAdam se FP8 estiver ativo, fallback para torch.optim.AdamW
-    # FusedAdam(adam_w_mode=True) é o equivalente ao AdamW no Transformer Engine
-    # exp_avg_dtype=torch.uint8 habilita os estados (moments) do optimizer em FP8
-    use_te_optim = cfg.use_fp8 and TE_AVAILABLE and TEFusedAdam is not None and device.type == "cuda"
-    if use_te_optim:
-        optimizer_local = TEFusedAdam(
-            model_local.parameters(),
-            lr=float(params["learning_rate"]),
-            weight_decay=float(params["weight_decay"]),
-            adam_w_mode=True,
-            exp_avg_dtype=torch.uint8,
-            exp_avg_sq_dtype=torch.float32,
-            eps=1e-6,
-        )
-    else:
-        optimizer_local = torch.optim.AdamW(
-            model_local.parameters(),
-            lr=float(params["learning_rate"]),
-            weight_decay=float(params["weight_decay"]),
-            betas=(0.9, 0.999),
-            eps=1e-6,
-        )
+    optimizer_local = torch.optim.AdamW(
+        model_local.parameters(),
+        lr=float(params["learning_rate"]),
+        weight_decay=float(params["weight_decay"]),
+        betas=(0.9, 0.999),
+        eps=1e-6,
+    )
 
     scheduler_local = torch.optim.lr_scheduler.CosineAnnealingLR(
         optimizer_local,
@@ -443,23 +368,6 @@ def train_model(
         print("STARTING TRAINING")
         print("=" * 60 + "\n")
 
-    use_fp8 = cfg.use_fp8 and TE_AVAILABLE and device.type == "cuda"
-    if verbose:
-        if use_fp8:
-            print(
-                "[FP8] Enabled (Transformer Engine + CUDA). "
-                "Forward, backward e optimizer states (moments) em FP8.\n"
-            )
-        else:
-            reasons = []
-            if not cfg.use_fp8:
-                reasons.append("USE_FP8=false in config/.env")
-            elif not TE_AVAILABLE:
-                reasons.append("Transformer Engine not installed (pip install transformer-engine)")
-            elif device.type != "cuda":
-                reasons.append(f"device is {device.type}, FP8 requires CUDA")
-            print(f"[FP8] Disabled: {'; '.join(reasons)}\n")
-
     stopping_metric = "val_f1"
     best_val_loss = float("inf")
     global_step_counter = 0
@@ -475,7 +383,6 @@ def train_model(
             cfg=cfg,
             clip_norm=cfg.clip_norm,
             train=True,
-            use_fp8=use_fp8,
             use_amp=False,
             debug=debug,
             global_step=global_step_counter,
@@ -491,7 +398,6 @@ def train_model(
             device=device,
             clip_norm=cfg.clip_norm,
             train=False,
-            use_fp8=use_fp8,
             debug=debug,
         )
 

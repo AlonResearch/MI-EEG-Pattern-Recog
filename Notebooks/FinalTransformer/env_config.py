@@ -83,6 +83,12 @@ def load_config_from_env() -> NotebookConfig:
 
     if "SUBJECT_MODE" in env:
         cfg_kwargs["subject_mode"] = env["SUBJECT_MODE"]
+    if "OUTPUT_ROOT" in env:
+        cfg_kwargs["output_root"] = env["OUTPUT_ROOT"]
+    if "MAT_PATH" in env:
+        cfg_kwargs["mat_path"] = env["MAT_PATH"]
+    if "MI3_DERIVATIVES_DIR" in env:
+        cfg_kwargs["mi3_derivatives_dir"] = env["MI3_DERIVATIVES_DIR"]
     if "SUBJECT_START" in env:
         cfg_kwargs["subject_start"] = _parse_int(
             env.get("SUBJECT_START"),
@@ -190,25 +196,6 @@ def load_config_from_env() -> NotebookConfig:
         cfg_kwargs["use_amp"] = _parse_bool(
             env.get("USE_AMP"),
             NotebookConfig().use_amp,
-        )
-
-    # FP8 / Transformer Engine
-    if "USE_FP8" in env:
-        cfg_kwargs["use_fp8"] = _parse_bool(
-            env.get("USE_FP8"),
-            NotebookConfig().use_fp8,
-        )
-    if "FP8_AMAX_HISTORY_LEN" in env:
-        cfg_kwargs["fp8_amax_history_len"] = _parse_int(
-            env.get("FP8_AMAX_HISTORY_LEN"),
-            NotebookConfig().fp8_amax_history_len,
-        )
-    if "FP8_FORMAT" in env:
-        cfg_kwargs["fp8_format"] = env["FP8_FORMAT"]
-    if "FP8_DURING_TUNING" in env:
-        cfg_kwargs["fp8_during_tuning"] = _parse_bool(
-            env.get("FP8_DURING_TUNING"),
-            NotebookConfig().fp8_during_tuning,
         )
 
     base_cfg = NotebookConfig()

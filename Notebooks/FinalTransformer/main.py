@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import os
-# Desativa NVRTC do Transformer Engine se CUDA headers não estiverem disponíveis
-os.environ.setdefault("NVTE_DISABLE_NVRTC", "1")
 
 import argparse
 import sys
@@ -121,19 +119,22 @@ def main() -> None:
     cfg, selected_mat_files, config_hash, snapshot = build_config_and_snapshot(cfg)
     print(f"Using config hash: {config_hash}")
 
-    # Prepare output directory and start live viewer server
+    # Prepare output directory
     output_dir = build_output_dir(cfg)
     output_dir.mkdir(parents=True, exist_ok=True)
+
+    loaded_data_parts, loaded_label_parts, valid_paths, _ = load_all_subjects(
+        cfg,
+        selected_mat_files,
+    )
+
+    # Start live viewer only after successful data validation/loading.
     try:
         start_viewer_thread(output_dir, port=cfg.viewer_port)
         print(f"Live viewer running at http://localhost:{cfg.viewer_port}/")
     except Exception as exc:  # noqa: BLE001
         print(f"WARNING: could not start live viewer: {exc}")
 
-    loaded_data_parts, loaded_label_parts, valid_paths, _ = load_all_subjects(
-        cfg,
-        selected_mat_files,
-    )
     run_subjects = build_run_subjects_from_loaded(
         cfg,
         loaded_data_parts,
@@ -185,7 +186,7 @@ def main() -> None:
         )
         # Anexar os dados por sujeito ao cfg para validação per-subject durante o treino misto.
         # run_subjects já está filtrado por --subject-range quando usado.
-        cfg.run_subjects_raw = run_subjects
+        setattr(cfg, "run_subjects_raw", run_subjects)
         if args.subject_range is not None:
             print(
                 f"Subject range {args.subject_range[0]}-{args.subject_range[1]}: "

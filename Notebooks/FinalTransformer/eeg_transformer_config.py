@@ -18,6 +18,7 @@ class NotebookConfig:
 
     subject_mode: str = "batch"  # single | batch
     mat_path: str = "Datasets/MI3/derivatives/sub-011_eeg200hz.mat"
+    mi3_derivatives_dir: str | None = None
     subject_subset: List[str] | None = None
 
     epochs: int = 50
@@ -55,7 +56,7 @@ class NotebookConfig:
 
     deterministic_mode: bool = True
     device_preference: str = "auto"
-    output_root: str = "reports/comparison_ready"
+    output_root: str = "Notebooks/reports/comparison_ready"
     overwrite: bool = False
     continue_on_error: bool = True
     viewer_port: int = 8765
@@ -63,12 +64,6 @@ class NotebookConfig:
 
     # AMP (BF16) – acelera passo inteiro (forward + backward + optimizer) e reduz VRAM
     use_amp: bool = True
-
-    # FP8 / Transformer Engine controls
-    use_fp8: bool = False
-    fp8_amax_history_len: int = 16
-    fp8_format: str = "HYBRID"  # HYBRID | E4M3 | E5M2
-    fp8_during_tuning: bool = False
 
     split_strategy: str = "stratified_train_val_test"
     val_size: float = 0.1
@@ -81,6 +76,20 @@ class NotebookConfig:
 
     # Diretório separado para modelos (checkpoints compactos)
     models_root: str = "output/models"
+
+    # Optional runtime cache used by mixed-mode validation path.
+    run_subjects_raw: list | None = None
+
+
+def repo_root_dir() -> Path:
+    return Path(__file__).resolve().parents[2]
+
+
+def resolve_from_repo_root(path_str: str) -> Path:
+    p = Path(path_str).expanduser()
+    if p.is_absolute():
+        return p
+    return repo_root_dir() / p
 
 
 def infer_subject_id_and_sampling_rate(
@@ -105,9 +114,15 @@ def extract_subject_id(filename: str) -> str:
     return Path(filename).stem.lower()
 
 
-def candidate_derivative_dirs() -> List[Path]:
+def candidate_derivative_dirs(config: NotebookConfig | None = None) -> List[Path]:
     cwd = Path.cwd().resolve()
     candidates: List[Path] = []
+
+    if config and config.mi3_derivatives_dir:
+        candidates.append(resolve_from_repo_root(config.mi3_derivatives_dir))
+
+    # Repository-root canonical location for clone-friendly defaults.
+    candidates.append(repo_root_dir() / "Datasets" / "MI3" / "derivatives")
 
     for base in [cwd, *cwd.parents[:4]]:
         candidates.append(base / "Datasets" / "MI3" / "derivatives")
@@ -156,7 +171,7 @@ def discover_subject_files(config: NotebookConfig) -> Tuple[List[str], List[str]
     subject_files: dict[str, Path] = {}
     discovery_log: List[str] = []
 
-    for base_dir in candidate_derivative_dirs():
+    for base_dir in candidate_derivative_dirs(config):
         if not base_dir.exists():
             discovery_log.append(f"missing_dir:{base_dir}")
             continue
@@ -188,13 +203,12 @@ def discover_subject_files(config: NotebookConfig) -> Tuple[List[str], List[str]
 
     selected = [subject_files[sid] for sid in sorted(subject_files.keys())]
     if not selected:
-        fallback = Path(config.mat_path)
-        if not fallback.is_absolute():
-            for base_dir in candidate_derivative_dirs():
-                candidate = base_dir / fallback.name
-                if candidate.exists():
-                    fallback = candidate
-                    break
+        fallback = resolve_from_repo_root(config.mat_path)
+        for base_dir in candidate_derivative_dirs(config):
+            candidate = base_dir / fallback.name
+            if candidate.exists():
+                fallback = candidate
+                break
         discovery_log.append(f"fallback:{fallback}")
         return [str(fallback)], discovery_log
 

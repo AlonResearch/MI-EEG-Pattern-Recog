@@ -256,7 +256,7 @@ def build_config_and_snapshot(
 
 
 def build_output_dir(cfg: NotebookConfig) -> Path:
-    return Path(cfg.output_root) / cfg.model_name / cfg.run_tag
+    return Path(cfg.output_root) / cfg.model_name
 
 
 def build_models_dir(cfg: NotebookConfig) -> Path:

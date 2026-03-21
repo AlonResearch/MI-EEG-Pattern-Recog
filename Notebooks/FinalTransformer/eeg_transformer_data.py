@@ -9,6 +9,7 @@ import h5py
 
 from .eeg_transformer_config import (
     NotebookConfig,
+    candidate_derivative_dirs,
     extract_subject_id,
     infer_subject_id_and_sampling_rate,
 )
@@ -40,7 +41,7 @@ def inspect_mat_file(mat_path: str) -> Tuple[bool, str]:
 
 def load_single_mat(mat_path: str, length: int, channels: int) -> Tuple[np.ndarray, np.ndarray]:
     if not Path(mat_path).exists():
-        raise FileNotFoundError(f"MAT file not found: {mat_path}")
+        raise FileNotFoundError(f"MAT file not found: {mat_path}. Download dataset: README.md#preprocessed-200hz-derivatives-download")
 
     try:
         with h5py.File(mat_path, "r") as f:
@@ -84,7 +85,15 @@ def load_all_subjects(
         print(f"  INVALID: {bad_path} ({reason})")
 
     if not valid_paths:
-        raise FileNotFoundError("No valid subject files available after validation gate")
+        searched_dirs = [str(p) for p in candidate_derivative_dirs(cfg)]
+        details = [
+            "No valid subject files available after validation gate. Download preprocessed derivatives: README.md#preprocessed-200hz-derivatives-download",
+            f"Requested subject span: sub-{cfg.subject_start:03d}..sub-{cfg.subject_end:03d}",
+            "Checked derivative directories:",
+            *[f"  - {p}" for p in searched_dirs],
+            "Hint: set MI3_DERIVATIVES_DIR in Notebooks/FinalTransformer/.env to your .mat folder. See README.md#preprocessed-200hz-derivatives-download",
+        ]
+        raise FileNotFoundError("\n".join(details))
 
     loaded_data_parts: List[np.ndarray] = []
     loaded_label_parts: List[np.ndarray] = []

@@ -1,9 +1,0 @@
-              precision    recall  f1-score   support
-
-        Rest       0.71      0.67      0.69        30
-       Elbow       0.53      0.60      0.56        30
-        Hand       0.68      0.63      0.66        30
-
-    accuracy                           0.63        90
-   macro avg       0.64      0.63      0.64        90
-weighted avg       0.64      0.63      0.64        90

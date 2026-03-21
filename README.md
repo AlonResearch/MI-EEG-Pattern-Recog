@@ -4,7 +4,14 @@ Reproducible motor-imagery EEG classification on the MI3 dataset with notebook a
 
 This repository contains multiple model families (CNN, LSTM-CNN, graph neural network, transformer, and CSP+SVM) evaluated under a shared comparison contract for per-subject runs.
 
-## Quick Start
+## Quick Setup (Run Once)
+
+Before running any experiment command, sync the environment from the repository root:
+
+```bash
+pip install uv
+uv sync
+```
 
 | Goal | Entry point | Command |
 | --- | --- | --- |

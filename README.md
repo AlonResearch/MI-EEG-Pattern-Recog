@@ -11,7 +11,7 @@ This repository contains multiple model families (CNN, LSTM-CNN, graph neural ne
 3. [Data Download](#preprocessed-200hz-derivatives-download)
 4. [How to Run Experiments](#how-to-run-experiments)
 5. [Results (Best Full Runs)](#results-best-full-runs)
-6. [Cross-subject comparison charts](#cross-subject-comparison-charts)
+6. [Accuracy per subject](#accuracy-per-subject)
 
 ## Quick Setup (Run Once)
 
@@ -38,7 +38,7 @@ Notes:
 
 - Dataset: MI3 motor-imagery EEG (3 classes: Rest, Elbow, Hand)
 - Problem type: 3-class EEG classification
-- Primary benchmark style: per-subject training/evaluation in batch mode (no pooled-subject training)
+- Primary benchmark style: one model per subject, trained and tested on that subject's trials. The EEG Transformer is the exception: one model trained on all 25 subjects together
 - Split policy lock: stratified train/val/test with val=0.1, test=0.1, seed=42
 - Tuned-run policy: one-time Optuna tuning on a reference subject, then reuse tuned params for all subjects in that run
 - Research goal: reduce the cognitive disconnect in prosthetic BCI control by decoding joint-specific imagery within the same limb
@@ -227,7 +227,7 @@ uv run python -c "import torch; print(torch.__version__); print('cuda:', torch.c
 
 The pipelines used here are designed around these rules:
 
-- Per-subject execution in batch mode
+- Per-subject execution in batch mode (the EEG Transformer trains on all subjects pooled)
 - Deterministic split settings across models (0.8/0.1/0.1 train/validation/test split)
 - One-time tuning on `tuning_subject_id` and reuse of tuned params for the rest of subjects
 - Standardized run artifacts for cross-model comparison
@@ -256,32 +256,30 @@ Selection rule used for this summary:
 - Per model family, the run with highest `overall_accuracy` was selected.
 - For SVM, both kernels are reported from full run `20260317_202816` using `acc_rbf_test` and `acc_linear_test`.
 
-### Best full run per model
+### One model per subject
+
+Accuracy on each subject's held-out 10%, over all 25 subjects (2,250 test trials). Chance is 33.3%.
 
 | Rank | Model | Run tag | Overall accuracy | Macro F1 |
 | --- | --- | --- | --- | --- |
-| 1 | EEG Transformer | `20260318_164456` | 85.07% | 84.99% |
-| 2 | DDGCNN | `20260319_224819` | 65.56% | 65.55% |
-| 3 | SVM (Linear kernel) | `20260317_202816` | 58.93% | 55.96% |
-| 4 | CNN-LSTM | `20260318_164251` | 57.91% | 57.09% |
-| 5 | LENet CNN | `20260319_215417` | 54.76% | 54.24% |
-| 6 | SVM (RBF kernel) | `20260317_202816` | 50.36% | 50.15% |
+| 1 | DDGCNN | `20260319_224819` | 65.56% | 65.55% |
+| 2 | SVM (Linear kernel) | `20260317_202816` | 58.93% | 55.96% |
+| 3 | CNN-LSTM | `20260318_164251` | 57.91% | 57.09% |
+| 4 | LENet CNN | `20260319_215417` | 54.76% | 54.24% |
+| 5 | SVM (RBF kernel) | `20260317_202816` | 50.36% | 50.15% |
+
+### One model for all subjects
+
+| Model | Run tag | Overall accuracy | Macro F1 |
+| --- | --- | --- | --- |
+| EEG Transformer | `20260318_164456` | 62.40% | 61.97% |
+
+The Transformer was trained on the pooled trials of all 25 subjects and tested on a held-out 10% of that pool, so it is not ranked against the per-subject models.
+
+> **Correction:** an earlier version of this README reported 85.07% for the Transformer. That score came from per-subject test splits that overlapped the pooled training split (1,811 of 2,250 trials), so it was not a held-out result. The `metrics_summary.json` and `inference_from_checkpoint_last_state_seedmatch` files of that run still contain the old score.
 
 <details>
-   <summary><strong>Average statistics by model</strong></summary>
-
-#### EEG Transformer (`20260318_164456`)
-
-<table>
-   <tr>
-      <td align="center" width="50%"><strong>Average learning curve</strong></td>
-      <td align="center" width="50%"><strong>Average confusion matrix</strong></td>
-   </tr>
-   <tr>
-      <td><img src="Notebooks/reports/comparison_ready/eeg_transformer/20260318_164456/fig_training_curves_Epoch_60.png" alt="EEG Transformer average learning curve" width="100%" /></td>
-      <td><img src="Notebooks/reports/comparison_ready/eeg_transformer/20260318_164456/fig_confusion_matrix_subject_average.png" alt="EEG Transformer average confusion matrix" width="100%" /></td>
-   </tr>
-</table>
+   <summary><strong>Learning curves and confusion matrices by model</strong></summary>
 
 #### DDGCNN (`20260319_224819`)
 
@@ -335,30 +333,43 @@ Selection rule used for this summary:
    </tr>
 </table>
 
-</details>
-
-### Cross-subject comparison charts
+#### EEG Transformer (`20260318_164456`)
 
 <table>
    <tr>
-      <td align="center" width="50%"><strong>EEG Transformer (best full run)</strong></td>
+      <td align="center" width="50%"><strong>Learning curve</strong></td>
+      <td align="center" width="50%"><strong>Held-out test confusion matrix</strong></td>
+   </tr>
+   <tr>
+      <td><img src="Notebooks/reports/comparison_ready/eeg_transformer/20260318_164456/fig_training_curves_Epoch_60.png" alt="EEG Transformer learning curve" width="100%" /></td>
+      <td><img src="Notebooks/reports/comparison_ready/eeg_transformer/20260318_164456/fig_confusion_matrix_test_Epoch_14.png" alt="EEG Transformer held-out test confusion matrix" width="100%" /></td>
+   </tr>
+</table>
+
+</details>
+
+### Accuracy per subject
+
+<table>
+   <tr>
       <td align="center" width="50%"><strong>DDGCNN (best full run)</strong></td>
-   </tr>
-   <tr>
-      <td><img src="Notebooks/reports/comparison_ready/eeg_transformer/20260318_164456/summary_accuracy_all_subjects_ranked.png" alt="EEG Transformer subject accuracy ranked" width="100%" /></td>
-      <td><img src="Notebooks/reports/comparison_ready/ddgcnn/20260319_224819/fig_subject_accuracy_ranked_ddgcnn_20260319_224819.png" alt="DDGCNN subject accuracy ranked" width="100%" /></td>
-   </tr>
-   <tr>
       <td align="center" width="50%"><strong>CNN-LSTM (best full run)</strong></td>
-      <td align="center" width="50%"><strong>SVM kernel accuracy comparison</strong></td>
    </tr>
    <tr>
+      <td><img src="Notebooks/reports/comparison_ready/ddgcnn/20260319_224819/fig_subject_accuracy_ranked_ddgcnn_20260319_224819.png" alt="DDGCNN subject accuracy ranked" width="100%" /></td>
       <td><img src="Notebooks/reports/comparison_ready/CNN-LSTM/20260318_164251_full25_no_optuna_pub/fig_subject_accuracy_ranked.png" alt="CNN-LSTM subject accuracy ranked" width="100%" /></td>
+   </tr>
+   <tr>
+      <td align="center" width="50%"><strong>SVM kernel accuracy comparison</strong></td>
+      <td></td>
+   </tr>
+   <tr>
       <td><img src="Notebooks/reports/comparison_ready/svm/20260317_202816/AllSubjectsAccuracyComparison%20copy.png" alt="SVM subject accuracy comparison by kernel" width="100%" /></td>
+      <td></td>
    </tr>
 </table>
 
 Relevant notes:
 
-- All rows above are from full 25-subject runs under the same split lock (`val_size=0.1`, `test_size=0.1`, `split_seed=42`).
+- All rows above use data from all 25 subjects with the same split sizes and seed (`val_size=0.1`, `test_size=0.1`, `split_seed=42`). The per-subject models split each subject separately. The Transformer splits the pooled trials.
 
